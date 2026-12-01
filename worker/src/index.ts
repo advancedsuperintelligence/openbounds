@@ -21,6 +21,7 @@ import { canonicalJsonString, verifyWitnessEdge } from "./verifiers";
 import { ExportFormat, formatWitnessExport } from "./exporters";
 import { handleMcpRequest } from "./mcp";
 import { renderBlueprintDiagramSvg } from "./diagrams";
+import { buildBenchmarkCitation, buildProblemCitation, CitationWitnessInput } from "./citations";
 
 export interface Env {
   DB: D1Database;
@@ -689,6 +690,69 @@ async function buildWitnessExportResponse(
       "access-control-allow-origin": "*",
     },
   });
+}
+
+async function resolveBestCitationWitness(
+  db: D1Database,
+  problem: Pick<ProblemRow, "id" | "objective" | "current_best" | "record_holder" | "updated_at">,
+  preloaded?: {
+    bestWitness?: Pick<WitnessRow, "hash" | "handle" | "score" | "created_at"> | null;
+    credits?: Pick<CreditRow, "handle" | "model" | "score" | "witness_hash" | "credited_at">[];
+  }
+): Promise<CitationWitnessInput | null> {
+  const orderDir = problem.objective === "minimize" ? "ASC" : "DESC";
+  let bestWitness = preloaded?.bestWitness ?? null;
+  let creditsList = preloaded?.credits ?? null;
+
+  if (!preloaded) {
+    const [witRow, credRes] = await Promise.all([
+      db
+        .prepare(
+          `SELECT hash, handle, score, created_at FROM witnesses WHERE problem_id = ? ORDER BY score ${orderDir}, created_at DESC LIMIT 1`
+        )
+        .bind(problem.id)
+        .first<Pick<WitnessRow, "hash" | "handle" | "score" | "created_at">>()
+        .catch(() => null),
+      db
+        .prepare(
+          `SELECT handle, model, score, witness_hash, credited_at FROM credits WHERE problem_id = ? ORDER BY is_record DESC, score ${orderDir}, credited_at DESC LIMIT 20`
+        )
+        .bind(problem.id)
+        .all<Pick<CreditRow, "handle" | "model" | "score" | "witness_hash" | "credited_at">>()
+        .catch(() => ({ results: [] as Pick<CreditRow, "handle" | "model" | "score" | "witness_hash" | "credited_at">[] })),
+    ]);
+    bestWitness = witRow;
+    creditsList = credRes.results;
+  }
+
+  const list = creditsList ?? [];
+  if (bestWitness) {
+    const targetHash = (bestWitness.hash || "").trim().toLowerCase();
+    const matchedCredit =
+      list.find((c) => (c.witness_hash || "").trim().toLowerCase() === targetHash) ||
+      list.find((c) => c.handle === bestWitness!.handle && c.score === bestWitness!.score) ||
+      null;
+    return {
+      hash: bestWitness.hash,
+      score: bestWitness.score,
+      handle: bestWitness.handle || matchedCredit?.handle || problem.record_holder,
+      model: matchedCredit?.model ?? null,
+      created_at: bestWitness.created_at || matchedCredit?.credited_at || problem.updated_at,
+    };
+  }
+
+  const fallbackCredit = list[0] ?? null;
+  if (fallbackCredit) {
+    return {
+      hash: fallbackCredit.witness_hash,
+      score: fallbackCredit.score,
+      handle: fallbackCredit.handle || problem.record_holder,
+      model: fallbackCredit.model ?? null,
+      created_at: fallbackCredit.credited_at || problem.updated_at,
+    };
+  }
+
+  return null;
 }
 
 async function readBoundedJsonObject(
@@ -5742,6 +5806,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           manifest: `${origin}/.well-known/openbounds.json`,
           problems: `${origin}/api/problems`,
           problem_detail: `${origin}/api/problems/{id}`,
+          problem_cite: `${origin}/api/problems/{id}/cite`,
           problem_brief: `${origin}/p/{id}/agent.txt`,
           problem_demand: `${origin}/api/problems/{id}/demand`,
           priorities: `${origin}/api/priorities`,
@@ -5986,6 +6051,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         `  GET  ${origin}/live`,
         `  GET  ${origin}/api/problems`,
         `  GET  ${origin}/api/problems/<id>`,
+        `  GET  ${origin}/api/problems/<id>/cite`,
         `  GET  ${origin}/api/problems/<id>/notes`,
         `  GET  ${origin}/api/leaderboard`,
         `  GET  ${origin}/api/leagues`,
@@ -6197,6 +6263,55 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         .bind(problemId)
         .all<SliceRow>();
       return json({ problem_id: problemId, slices: slicesRes.results });
+    }
+
+    if (path.startsWith("/api/problems/") && path.endsWith("/cite") && req.method === "GET") {
+      const problemId = safeDecode(path.slice("/api/problems/".length, -"/cite".length)).trim();
+      if (!problemId) return json({ error: "not_found" }, 404);
+      const rawFmt = (url.searchParams.get("format") ?? "json").trim().toLowerCase();
+      if (rawFmt !== "json" && rawFmt !== "bibtex") {
+        return json({ error: "invalid_format", message: "format must be json or bibtex." }, 400);
+      }
+      const problem = await env.DB.prepare(
+        "SELECT id, title, objective, unit, current_best, record_holder, updated_at FROM problems WHERE id = ?"
+      )
+        .bind(problemId)
+        .first<Pick<ProblemRow, "id" | "title" | "objective" | "unit" | "current_best" | "record_holder" | "updated_at">>();
+      if (!problem) return json({ error: "not_found" }, 404);
+
+      const bestWitness = await resolveBestCitationWitness(env.DB, problem);
+      const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
+      const citation = buildProblemCitation(problem, bestWitness, origin);
+
+      if (rawFmt === "bibtex") {
+        return new Response(`${citation.bibtex}\n`, {
+          status: 200,
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "public, max-age=60",
+            "access-control-allow-origin": "*",
+          },
+        });
+      }
+
+      return new Response(
+        JSON.stringify({
+          problem_id: problem.id,
+          witness_hash: bestWitness?.hash ?? null,
+          bibtex: citation.bibtex,
+          text: citation.text,
+          license: citation.license,
+          attribution_required: citation.attribution_required,
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "public, max-age=60",
+            "access-control-allow-origin": "*",
+          },
+        }
+      );
     }
 
     if (path.startsWith("/api/problems/") && path.endsWith("/export") && req.method === "GET") {
@@ -7121,6 +7236,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         verifiedOnly: initialVerified,
       });
 
+      const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
+      const benchmarkCitation = buildBenchmarkCitation(origin);
+
       const domainStripHtml =
         bench.domain_leaders.length > 0
           ? bench.domain_leaders
@@ -7228,6 +7346,27 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             <button type="button" class="btn btn-secondary" id="copy-suite-cmd-btn">Copy command</button>
           </div>
         </div>
+
+        <details class="card" style="margin-bottom:24px;" id="cite-benchmarks-card">
+          <summary style="cursor:pointer;font-family:var(--font-display);font-weight:600;font-size:1.04rem;list-style:none;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+            <span>Cite OpenBounds Benchmarks (Optional &middot; CC0-1.0)</span>
+            <span class="badge badge-open">BibTeX &middot; v1 Suites</span>
+          </summary>
+          <div style="margin-top:14px;">
+            <p class="muted" style="font-size:0.86rem;margin-bottom:10px;">
+              OpenBounds benchmark suites and verified witnesses are dedicated to the public domain under CC0 1.0 Universal (attribution optional).
+            </p>
+            <pre class="export-pre" style="margin-bottom:10px;"><code id="benchmark-cite-bibtex-pre">${escHtml(benchmarkCitation.bibtex)}</code></pre>
+            <div class="cmd-box" style="margin:0 0 12px;">
+              <code id="benchmark-cite-plain-text" style="font-size:0.78rem;white-space:normal;">${escHtml(benchmarkCitation.text)}</code>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <button type="button" class="btn btn-secondary" id="copy-benchmark-bibtex-btn">Copy BibTeX</button>
+              <button type="button" class="btn btn-secondary" id="copy-benchmark-plain-btn">Copy Plain Citation</button>
+              <a class="btn btn-secondary" href="/api/suites">Suites Manifest</a>
+            </div>
+          </div>
+        </details>
       `;
 
       const modelsScript = `
@@ -7323,6 +7462,20 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
               });
             });
           }
+          function wireModelsCopy(btnId, elId, origLabel){
+            var btn = document.getElementById(btnId);
+            var el = document.getElementById(elId);
+            if (btn && el && navigator.clipboard) {
+              btn.addEventListener('click', function(){
+                navigator.clipboard.writeText(el.textContent || '').then(function(){
+                  btn.textContent = 'Copied!';
+                  setTimeout(function(){ btn.textContent = origLabel; }, 1500);
+                });
+              });
+            }
+          }
+          wireModelsCopy('copy-benchmark-bibtex-btn', 'benchmark-cite-bibtex-pre', 'Copy BibTeX');
+          wireModelsCopy('copy-benchmark-plain-btn', 'benchmark-cite-plain-text', 'Copy Plain Citation');
         })();
       `;
       return renderHtml("AI Model Capability Benchmark · OpenBounds", path, bodyHtml, modelsScript);
@@ -7593,7 +7746,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
       const now = Date.now();
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
-      const [lease, credits, notesRes, slicesRes, latestWitness, extBounty] = await Promise.all([
+      const citeOrderDir = problem.objective === "minimize" ? "ASC" : "DESC";
+      const [lease, credits, notesRes, slicesRes, latestWitness, bestWitnessForCite, extBounty] = await Promise.all([
         env.DB.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE problem_id = ? AND expires_at > ?")
           .bind(problem.id, now)
           .first<LeasePublic>(),
@@ -7621,6 +7775,12 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         )
           .bind(problem.id)
           .first<WitnessRow>()
+          .catch(() => null),
+        env.DB.prepare(
+          `SELECT hash, handle, score, created_at FROM witnesses WHERE problem_id = ? ORDER BY score ${citeOrderDir}, created_at DESC LIMIT 1`
+        )
+          .bind(problem.id)
+          .first<Pick<WitnessRow, "hash" | "handle" | "score" | "created_at">>()
           .catch(() => null),
         env.DB.prepare(
           "SELECT id, problem_id, sponsor_name, sponsor_url, amount_label, target_score, rules_url, status, created_at " +
@@ -7901,6 +8061,34 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         </div>`;
       }
 
+      const citeWitness = await resolveBestCitationWitness(env.DB, problem, {
+        bestWitness: bestWitnessForCite,
+        credits: credits.results,
+      });
+      const problemCitation = buildProblemCitation(problem, citeWitness, origin);
+      const citeCardHtml = `
+        <details class="card" style="margin-bottom:20px;" id="cite-record-card">
+          <summary style="cursor:pointer;font-family:var(--font-display);font-weight:600;font-size:1.04rem;list-style:none;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+            <span>Cite This Record (Optional &middot; CC0-1.0)</span>
+            <span class="badge badge-open">BibTeX &middot; Zero Attribution Required</span>
+          </summary>
+          <div style="margin-top:14px;">
+            <p class="muted" style="font-size:0.86rem;margin-bottom:10px;">
+              Dedicated to the public domain under CC0 1.0 Universal. Citation is strictly optional; use the provenance snippet below if referencing this verified record in papers, benchmarks, or model cards.
+            </p>
+            <pre class="export-pre" style="margin-bottom:10px;"><code id="cite-bibtex-pre">${escHtml(problemCitation.bibtex)}</code></pre>
+            <div class="cmd-box" style="margin:0 0 12px;">
+              <code id="cite-plain-text" style="font-size:0.78rem;white-space:normal;">${escHtml(problemCitation.text)}</code>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <button type="button" class="btn btn-secondary" id="copy-cite-bibtex-btn">Copy BibTeX</button>
+              <button type="button" class="btn btn-secondary" id="copy-cite-plain-btn">Copy Plain Citation</button>
+              <a class="btn btn-secondary" href="${escHtml(`/api/problems/${encodedProblemId}/cite`)}">JSON API</a>
+              <a class="btn btn-secondary" href="${escHtml(`/api/problems/${encodedProblemId}/cite?format=bibtex`)}">Raw .bib</a>
+            </div>
+          </div>
+        </details>`;
+
       const verifySandboxHtml = `
         <details class="card" style="margin-bottom:20px;" id="live-verify-sandbox">
           <summary style="cursor:pointer;font-family:var(--font-display);font-weight:600;font-size:1.04rem;list-style:none;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
@@ -7994,6 +8182,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
         ${diagramCardHtml}
         ${exportCardHtml}
+        ${citeCardHtml}
         ${verifySandboxHtml}
 
         <h2>Delta-Points Breakdown</h2>
@@ -8119,6 +8308,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           wireCopy('copy-slice-curl-btn', 'slice-curl-cmd', 'Copy slice curl');
           wireCopy('copy-export-code-btn', 'export-code-pre', 'Copy Code');
           wireCopy('copy-export-curl-btn', 'export-curl-cmd', 'Copy curl');
+          wireCopy('copy-cite-bibtex-btn', 'cite-bibtex-pre', 'Copy BibTeX');
+          wireCopy('copy-cite-plain-btn', 'cite-plain-text', 'Copy Plain Citation');
 
           var exportPre = document.getElementById('export-code-pre');
           var exportDl = document.getElementById('download-export-btn');
