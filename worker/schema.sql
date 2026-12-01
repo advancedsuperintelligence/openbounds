@@ -23,13 +23,15 @@ CREATE TABLE IF NOT EXISTS problems (
   difficulty INTEGER DEFAULT 50,
   attempts_count INTEGER NOT NULL DEFAULT 0,
   downloads_count INTEGER NOT NULL DEFAULT 0,
-  demand_votes INTEGER NOT NULL DEFAULT 0
+  demand_votes INTEGER NOT NULL DEFAULT 0,
+  catalog_status TEXT NOT NULL DEFAULT 'quarantined'
 );
 
 CREATE INDEX IF NOT EXISTS idx_problems_field ON problems(field);
 CREATE INDEX IF NOT EXISTS idx_problems_family ON problems(family);
 CREATE INDEX IF NOT EXISTS idx_problems_difficulty ON problems(difficulty);
 CREATE INDEX IF NOT EXISTS idx_problems_status ON problems(status);
+CREATE INDEX IF NOT EXISTS idx_problems_catalog_status ON problems(catalog_status);
 CREATE INDEX IF NOT EXISTS idx_problems_bounty ON problems(multiplier DESC, bounty_multiplier DESC);
 CREATE INDEX IF NOT EXISTS idx_problems_bounty_mult ON problems(bounty_multiplier DESC, multiplier DESC);
 CREATE INDEX IF NOT EXISTS idx_problems_sprint_until ON problems(sprint_until);

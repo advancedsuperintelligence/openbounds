@@ -48,6 +48,10 @@
 --   ALTER TABLE problems ADD COLUMN demand_votes INTEGER NOT NULL DEFAULT 0;
 --   -- v8 columns (Two-Tier Provenance):
 --   ALTER TABLE credits ADD COLUMN provenance TEXT NOT NULL DEFAULT 'community';
+--   -- v9 columns (Evidence-Backed Frontier Rebuild + Legacy Credit Reset):
+--   ALTER TABLE problems ADD COLUMN catalog_status TEXT NOT NULL DEFAULT 'quarantined';
+--   UPDATE credits SET credit_type = 'legacy_calibration';
+--   DELETE FROM leases;
 
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,6 +112,7 @@ CREATE INDEX IF NOT EXISTS idx_problems_field ON problems(field);
 CREATE INDEX IF NOT EXISTS idx_problems_family ON problems(family);
 CREATE INDEX IF NOT EXISTS idx_problems_difficulty ON problems(difficulty);
 CREATE INDEX IF NOT EXISTS idx_problems_status ON problems(status);
+CREATE INDEX IF NOT EXISTS idx_problems_catalog_status ON problems(catalog_status);
 CREATE INDEX IF NOT EXISTS idx_problems_bounty ON problems(multiplier DESC, bounty_multiplier DESC);
 CREATE INDEX IF NOT EXISTS idx_problems_bounty_mult ON problems(bounty_multiplier DESC, multiplier DESC);
 CREATE INDEX IF NOT EXISTS idx_problems_sprint_until ON problems(sprint_until);

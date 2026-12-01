@@ -24,7 +24,31 @@ import { renderBlueprintDiagramSvg } from "./diagrams";
 import { buildBenchmarkCitation, buildProblemCitation, CitationWitnessInput } from "./citations";
 import { buildAgentCard, buildLlmsTxt, buildOpenApiSpec } from "./discovery";
 import { CROWN_JEWELS, classifyBreakthrough } from "./impact";
-import { classifyFrontierStatus, getLiteratureBound } from "./literature";
+import {
+  FrontierStatus,
+  REBUILD_EPOCH,
+  REVIEWED_ALL_IDS,
+  REVIEWED_FRONTIER_IDS,
+  REVIEWED_SOLVED_IDS,
+  ReviewedEntry,
+  classifyFrontierStatus,
+  evaluateSubmissionAgainstCatalog,
+  frontierStatusLabel,
+  getReviewedEntry,
+  getReviewedIdsByStatus,
+  isAllowlistedProblem,
+  isStrictlyBetter,
+} from "./literature";
+
+function sqlInList(ids: readonly string[]): string {
+  return ids.map((id) => `'${id.replace(/'/g, "''")}'`).join(", ");
+}
+
+const REVIEWED_ALL_IDS_SQL = sqlInList(REVIEWED_ALL_IDS);
+const REVIEWED_FRONTIER_IDS_SQL = sqlInList(REVIEWED_FRONTIER_IDS);
+const REVIEWED_SOLVED_IDS_SQL = sqlInList(REVIEWED_SOLVED_IDS);
+const ACTIVE_CREDIT_WHERE = "COALESCE(credit_type, '') NOT IN ('legacy_calibration', 'contradiction_quarantine')";
+const ACTIVE_CREDIT_C_WHERE = "COALESCE(c.credit_type, '') NOT IN ('legacy_calibration', 'contradiction_quarantine')";
 
 export interface Env {
   DB: D1Database;
@@ -96,6 +120,7 @@ interface ProblemRow {
   attempts_count?: number | null;
   downloads_count?: number | null;
   demand_votes?: number | null;
+  catalog_status?: string | null;
 }
 
 interface WitnessRow {
@@ -469,8 +494,10 @@ async function runHealthCheck(db: D1Database): Promise<HealthReport> {
 
   try {
     const [probRow, credRow, witRow, cronRunRow, snapCronRow] = await Promise.all([
-      db.prepare("SELECT COUNT(*) AS n FROM problems").first<{ n: number }>(),
-      db.prepare("SELECT COUNT(*) AS n FROM credits").first<{ n: number }>(),
+      db
+        .prepare(`SELECT COUNT(*) AS n FROM problems WHERE catalog_status IN ('frontier', 'solved') AND id IN (${REVIEWED_ALL_IDS_SQL})`)
+        .first<{ n: number }>(),
+      db.prepare(`SELECT COUNT(*) AS n FROM credits WHERE ${ACTIVE_CREDIT_WHERE}`).first<{ n: number }>(),
       db.prepare("SELECT COUNT(*) AS n FROM witnesses").first<{ n: number }>(),
       db
         .prepare("SELECT last_cron_at FROM cron_runs WHERE id = 1")
@@ -712,23 +739,31 @@ async function loadImpactData(db: D1Database) {
           "p.difficulty AS problem_difficulty, p.downloads_count AS problem_downloads_count, p.demand_votes AS problem_demand_votes, " +
           "p.bounty_multiplier AS problem_bounty_multiplier, p.multiplier AS problem_multiplier " +
           "FROM credits c JOIN problems p ON p.id = c.problem_id " +
-          "WHERE c.is_record = 1 " +
+          `WHERE ${ACTIVE_CREDIT_C_WHERE} AND c.problem_id IN (${REVIEWED_ALL_IDS_SQL}) AND COALESCE(c.credit_type, '') IN ('candidate_advance', 'reproduction', 'record', 'tie') ` +
           "ORDER BY c.points DESC, c.credited_at DESC LIMIT 200"
       )
       .all<ImpactJoinRow>(),
     db
       .prepare(
-        `SELECT id, title, field, family, objective, unit, current_best, theoretical_limit, record_holder, difficulty, downloads_count, demand_votes, bounty_multiplier, multiplier, impact, status FROM problems WHERE id IN (${crownPlaceholders})`
+        `SELECT id, title, field, family, objective, unit, current_best, theoretical_limit, record_holder, difficulty, downloads_count, demand_votes, bounty_multiplier, multiplier, impact, status, catalog_status FROM problems WHERE id IN (${crownPlaceholders})`
       )
       .bind(...crownIds)
       .all<ProblemRow>(),
     loadActiveExternalBountiesMap(db),
-    db.prepare("SELECT problem_id, COUNT(*) AS cnt FROM notes GROUP BY problem_id").all<{ problem_id: string; cnt: number }>(),
-    db.prepare("SELECT problem_id, COUNT(*) AS cnt FROM slices GROUP BY problem_id").all<{ problem_id: string; cnt: number }>(),
     db
-      .prepare("SELECT problem_id, COUNT(*) AS cnt FROM credits WHERE is_record = 1 GROUP BY problem_id")
+      .prepare(`SELECT problem_id, COUNT(*) AS cnt FROM notes WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) GROUP BY problem_id`)
+      .bind(REBUILD_EPOCH)
+      .all<{ problem_id: string; cnt: number }>(),
+    db
+      .prepare(`SELECT problem_id, COUNT(*) AS cnt FROM slices WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) GROUP BY problem_id`)
+      .bind(REBUILD_EPOCH)
+      .all<{ problem_id: string; cnt: number }>(),
+    db
+      .prepare(`SELECT problem_id, COUNT(*) AS cnt FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) AND is_record = 1 GROUP BY problem_id`)
       .all<{ problem_id: string; cnt: number }>(),
   ]);
+
+  const verifiedBestMap = await loadVerifiedArenaBestMap(db, crownProbsRes.results);
 
   const notesMap = new Map(notesRes.results.map((r) => [r.problem_id, Number(r.cnt) || 0]));
   const slicesMap = new Map(slicesRes.results.map((r) => [r.problem_id, Number(r.cnt) || 0]));
@@ -817,9 +852,10 @@ async function loadImpactData(db: D1Database) {
         demand_votes: row.problem_demand_votes ?? 0,
         difficulty: row.problem_difficulty ?? 50,
         tier: classification.tier,
-        literature_best: classification.literature_best,
-        literature_source: classification.literature_source,
-        is_proven_optimal: classification.is_proven_optimal,
+        published_best: classification.published_best,
+        primary_citation_label: classification.primary_citation_label,
+        primary_citation_url: classification.primary_citation_url,
+        proven_optimal: classification.proven_optimal,
         pct_gain: classification.pct_gain,
         impact_score: classification.impact_score,
         impact_reason: classification.impact_reason,
@@ -835,10 +871,11 @@ async function loadImpactData(db: D1Database) {
   const moonshots = CROWN_JEWELS.map((jewel) => {
     const prob = crownProbMap.get(jewel.problem_id);
     const extBounty = extBountyMap.get(jewel.problem_id) ?? null;
-    const lit = getLiteratureBound(jewel.problem_id);
+    const reviewed = getReviewedEntry(jewel.problem_id);
+    const verifiedArenaBest = verifiedBestMap.get(jewel.problem_id) ?? null;
     const frontierStatus = prob
-      ? classifyFrontierStatus(prob.objective, prob.current_best, lit)
-      : "calibration";
+      ? classifyFrontierStatus(prob.objective, verifiedArenaBest, reviewed)
+      : "practice";
     return {
       problem_id: jewel.problem_id,
       title: jewel.title,
@@ -848,11 +885,15 @@ async function loadImpactData(db: D1Database) {
       published_benchmark_note: jewel.published_benchmark_note,
       impact_class: jewel.impact_class,
       frontier_target: jewel.frontier_target,
-      literature_best: lit ? lit.literature_best : null,
-      literature_source: lit ? lit.source : null,
-      is_proven_optimal: lit ? lit.is_proven_optimal : null,
+      published_best: reviewed ? reviewed.published_best : null,
+      primary_citation_label: reviewed ? reviewed.primary_citation_label : null,
+      primary_citation_url: reviewed ? reviewed.primary_citation_url : null,
+      proven_optimal: reviewed ? reviewed.proven_optimal : false,
+      review_date: reviewed ? reviewed.review_date : null,
+      units: reviewed ? reviewed.units : prob?.unit ?? null,
+      objective_convention: reviewed ? reviewed.objective_convention : null,
       frontier_status: frontierStatus,
-      current_best: prob?.current_best ?? null,
+      verified_arena_best: verifiedArenaBest,
       theoretical_limit: prob?.theoretical_limit ?? null,
       unit: prob?.unit ?? null,
       objective: prob?.objective ?? null,
@@ -862,18 +903,20 @@ async function loadImpactData(db: D1Database) {
     };
   });
 
-  const worldFirstCount = hallOfImpact.filter((item) => item.tier === "world-first").length;
-  const matchedLiteratureCount = hallOfImpact.filter((item) => item.tier === "matched-literature").length;
-  const calibrationCount = hallOfImpact.filter((item) => item.tier === "calibration").length;
+  const candidateAdvanceCount = hallOfImpact.filter((item) => item.tier === "candidate_advance").length;
+  const reproductionCount = hallOfImpact.filter(
+    (item) => item.tier === "matches_literature" || item.tier === "proven_optimum"
+  ).length;
+  const practiceCount = hallOfImpact.filter((item) => item.tier === "practice").length;
 
   return {
     generated_at: new Date().toISOString(),
     hall_of_impact: hallOfImpact,
     moonshots,
     stats: {
-      world_first_count: worldFirstCount,
-      matched_literature_count: matchedLiteratureCount,
-      calibration_count: calibrationCount,
+      candidate_advance_count: candidateAdvanceCount,
+      reproduction_count: reproductionCount,
+      practice_count: practiceCount,
       moonshot_count: moonshots.length,
     },
   };
@@ -963,7 +1006,7 @@ async function resolveBestCitationWitness(
         .catch(() => null),
       db
         .prepare(
-          `SELECT handle, model, score, witness_hash, credited_at FROM credits WHERE problem_id = ? ORDER BY is_record DESC, score ${orderDir}, credited_at DESC LIMIT 20`
+          `SELECT handle, model, score, witness_hash, credited_at FROM credits WHERE problem_id = ? AND ${ACTIVE_CREDIT_WHERE} ORDER BY is_record DESC, score ${orderDir}, credited_at DESC LIMIT 20`
         )
         .bind(problem.id)
         .all<Pick<CreditRow, "handle" | "model" | "score" | "witness_hash" | "credited_at">>()
@@ -983,20 +1026,9 @@ async function resolveBestCitationWitness(
     return {
       hash: bestWitness.hash,
       score: bestWitness.score,
-      handle: bestWitness.handle || matchedCredit?.handle || problem.record_holder,
+      handle: bestWitness.handle || matchedCredit?.handle || problem.record_holder || "OpenBounds Contributors",
       model: matchedCredit?.model ?? null,
       created_at: bestWitness.created_at || matchedCredit?.credited_at || problem.updated_at,
-    };
-  }
-
-  const fallbackCredit = list[0] ?? null;
-  if (fallbackCredit) {
-    return {
-      hash: fallbackCredit.witness_hash,
-      score: fallbackCredit.score,
-      handle: fallbackCredit.handle || problem.record_holder,
-      model: fallbackCredit.model ?? null,
-      created_at: fallbackCredit.credited_at || problem.updated_at,
     };
   }
 
@@ -1133,18 +1165,25 @@ async function processSingleEdgeSubmission(
   env: Env,
   input: EdgeSubmitInput
 ): Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> {
-  const { problemId, handle, witness, allowTie, allowNearMiss, provenance, origin, nowMs, nowIso } = input;
+  const { problemId, handle, witness, provenance, origin, nowMs, nowIso } = input;
+  const reviewed = getReviewedEntry(problemId);
   const initialProblem = await env.DB.prepare("SELECT * FROM problems WHERE id = ?")
     .bind(problemId)
     .first<ProblemRow>();
   if (!initialProblem) {
+    if (!reviewed) {
+      return quarantinedSubmissionResult(problemId);
+    }
     return {
       ok: false,
       status: 404,
       body: { ok: false, error: "unknown_problem", problem_id: problemId, message: `Unknown problem_id: ${problemId}` },
     };
   }
-  let problem: ProblemRow = initialProblem;
+  if (!reviewed || isQuarantinedProblem(initialProblem.id, initialProblem.catalog_status)) {
+    return quarantinedSubmissionResult(initialProblem.id);
+  }
+  const problem: ProblemRow = initialProblem;
 
   try {
     await env.DB.prepare("UPDATE problems SET attempts_count = attempts_count + 1 WHERE id = ?")
@@ -1187,141 +1226,123 @@ async function processSingleEdgeSubmission(
   const canonicalJson = canonicalJsonString(witness);
   const witnessHash = await sha256Hex(canonicalJson);
   const score = verdict.score;
+  const obj = problem.objective === "minimize" ? "minimize" : "maximize";
+  const sprintMult = effectiveMultiplier(problem, nowMs);
+  const bountyMult = effectiveBountyMultiplier(problem);
+  const totalMult = sprintMult * bountyMult;
 
-  let creditType: "record" | "tie" | "near_miss" = "record";
-  let isRecord = 0;
-  let points = 0;
-  let rawDelta = 0;
-  let previousBest = problem.current_best;
-  let sprintMult = 1;
-  let bountyMult = 1.0;
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const obj = problem.objective === "minimize" ? "minimize" : "maximize";
-    const best = problem.current_best;
-    previousBest = best;
-    const beats = obj === "maximize" ? score > best : score < best;
-    const ties = score === best;
-    rawDelta = obj === "maximize" ? score - best : best - score;
-    const nearMissK = problem.near_miss_k ?? 3;
-
-    sprintMult = effectiveMultiplier(problem, nowMs);
-    bountyMult = effectiveBountyMultiplier(problem);
-    const totalMult = sprintMult * bountyMult;
-
-    const dupRow = await env.DB.prepare(
-      "SELECT pr FROM credits WHERE problem_id = ? AND witness_hash = ? LIMIT 1"
+  const [dupRow, priorReproRow, priorPracticeRow, priorWitnessStats] = await Promise.all([
+    env.DB.prepare(
+      `SELECT pr FROM credits WHERE problem_id = ? AND witness_hash = ? AND ${ACTIVE_CREDIT_WHERE} LIMIT 1`
     )
       .bind(problem.id, witnessHash)
-      .first<{ pr: number }>();
+      .first<{ pr: number }>(),
+    env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM credits WHERE problem_id = ? AND credit_type = 'reproduction'"
+    )
+      .bind(problem.id)
+      .first<{ n: number }>(),
+    env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM credits WHERE problem_id = ? AND LOWER(handle) = LOWER(?) AND credit_type = 'practice'"
+    )
+      .bind(problem.id, handle)
+      .first<{ n: number }>(),
+    env.DB.prepare(
+      "SELECT MIN(score) AS min_score, MAX(score) AS max_score FROM witnesses WHERE problem_id = ?"
+    )
+      .bind(problem.id)
+      .first<{ min_score: number | null; max_score: number | null }>(),
+  ]);
 
-    if (beats) {
-      const effDelta = effectiveRecordDelta(rawDelta);
-      const basePts = problem.base_points + effDelta * problem.step_points;
-      points = Math.max(1, Math.round(basePts * totalMult));
-      creditType = "record";
-      isRecord = 1;
+  const evalRes = evaluateSubmissionAgainstCatalog({
+    problemId: problem.id,
+    catalogStatus: problem.catalog_status,
+    objective: obj,
+    score,
+    stepPoints: problem.step_points,
+    totalMultiplier: totalMult,
+    hasPriorReproductionOnProblem: (priorReproRow?.n ?? 0) > 0,
+    hasPriorPracticeByHandle: (priorPracticeRow?.n ?? 0) > 0,
+  });
 
-      const casRes = await env.DB.prepare(
-        "UPDATE problems SET current_best = ?, record_holder = ?, bounty_multiplier = 1.0, updated_at = ? " +
-          "WHERE id = ? AND ((objective = 'maximize' AND current_best < ?) OR (objective = 'minimize' AND current_best > ?))"
-      )
-        .bind(score, handle, nowIso, problem.id, score, score)
-        .run();
+  if (!evalRes.allowed) {
+    return quarantinedSubmissionResult(problem.id);
+  }
 
-      if ((casRes.meta?.changes ?? 0) > 0) {
-        break;
-      }
+  const priorVerifiedBestRaw = obj === "maximize" ? priorWitnessStats?.max_score : priorWitnessStats?.min_score;
+  const priorVerifiedArenaBest =
+    priorVerifiedBestRaw !== null && priorVerifiedBestRaw !== undefined && Number.isFinite(Number(priorVerifiedBestRaw))
+      ? Number(priorVerifiedBestRaw)
+      : null;
 
-      const refreshed: ProblemRow | null = await env.DB.prepare("SELECT * FROM problems WHERE id = ?")
-        .bind(problem.id)
-        .first<ProblemRow>();
-      if (!refreshed) {
-        return {
-          ok: false,
-          status: 404,
-          body: { ok: false, error: "unknown_problem", problem_id: problem.id, message: `Problem ${problem.id} no longer exists.` },
-        };
-      }
-      problem = refreshed;
-      if (attempt === 1) {
-        return {
-          ok: false,
-          status: 409,
-          body: {
-            ok: false,
-            error: "concurrent_record_conflict",
-            problem_id: problem.id,
-            score,
-            current_best: problem.current_best,
-            message: `Another agent updated current_best to ${problem.current_best} concurrently; retry submission.`,
-          },
-        };
-      }
-      continue;
-    }
+  if (evalRes.frontierStatus === "contradiction_quarantine") {
+    return {
+      ok: true,
+      status: 200,
+      body: {
+        ok: true,
+        mode: "edge",
+        quarantined_for_audit: true,
+        problem_id: problem.id,
+        handle,
+        objective: obj,
+        score,
+        published_best: reviewed.published_best,
+        proven_optimal: reviewed.proven_optimal,
+        verified_arena_best: priorVerifiedArenaBest,
+        status: "contradiction_quarantine",
+        frontier_status: "contradiction_quarantine",
+        credit_type: "contradiction_quarantine",
+        is_record: false,
+        points: 0,
+        witness_hash: witnessHash,
+        message: evalRes.message,
+      },
+    };
+  }
 
-    if (dupRow) {
-      return {
-        ok: false,
-        status: 409,
-        body: {
-          ok: false,
-          error: "duplicate_witness",
-          problem_id: problem.id,
-          score,
-          current_best: best,
-          witness_hash: witnessHash,
-          message: `Identical witness ${witnessHash.slice(0, 12)} was already credited for ${problem.id}.`,
-        },
-      };
-    }
-
-    if (ties && allowTie) {
-      const baseTie = Math.max(1, Math.floor(problem.base_points / 4));
-      points = Math.max(1, Math.round(baseTie * totalMult));
-      creditType = "tie";
-      isRecord = 0;
-      break;
-    }
-
-    if (!ties && Math.abs(rawDelta) <= nearMissK && allowNearMiss) {
-      const nmCountRow = await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM credits WHERE problem_id = ? AND credit_type IN ('tie', 'near_miss')"
-      )
-        .bind(problem.id)
-        .first<{ n: number }>();
-      if ((nmCountRow?.n ?? 0) < NEAR_MISS_HASH_CAP) {
-        const baseNm = Math.max(1, Math.floor(Math.floor(problem.base_points / 3) / (1 + Math.abs(rawDelta))));
-        points = Math.max(1, Math.round(baseNm * totalMult));
-        creditType = "near_miss";
-        isRecord = 0;
-        break;
-      }
-    }
-
-    const cmpWord = obj === "maximize" ? ">" : "<";
+  if (dupRow) {
     return {
       ok: false,
       status: 409,
       body: {
         ok: false,
-        error: "score_not_competitive",
+        error: "duplicate_witness",
         problem_id: problem.id,
         score,
-        current_best: best,
-        near_miss_k: nearMissK,
-        message: `Verified score ${score} does not beat current_best ${best} (need ${cmpWord} ${best}, or tie/within near_miss_k=${nearMissK}).`,
+        published_best: reviewed.published_best,
+        verified_arena_best: priorVerifiedArenaBest,
+        witness_hash: witnessHash,
+        message: `Identical witness ${witnessHash.slice(0, 12)} was already credited for ${problem.id}.`,
       },
     };
   }
 
-  await env.DB.prepare(
-    "INSERT OR IGNORE INTO witnesses (hash, problem_id, handle, score, witness_json, license, created_at) " +
-      "VALUES (?, ?, ?, ?, ?, 'CC0-1.0', ?)"
-  )
-    .bind(witnessHash, problem.id, handle, score, canonicalJson, nowIso)
-    .run();
+  const previousBest = priorVerifiedArenaBest ?? problem.current_best;
+  const beatsPriorWitness = priorVerifiedArenaBest === null || isStrictlyBetter(obj, score, priorVerifiedArenaBest);
+  const newVerifiedArenaBest = beatsPriorWitness ? score : priorVerifiedArenaBest;
+  const creditType = evalRes.creditType!;
+  const isRecord = evalRes.isRecord ? 1 : 0;
+  const points = evalRes.points;
+  const rawDelta = evalRes.rawDeltaVsPublished;
+
+  if (evalRes.frontierStatus === "candidate_advance" && isStrictlyBetter(obj, score, problem.current_best)) {
+    await env.DB.prepare(
+      "UPDATE problems SET current_best = ?, record_holder = ?, bounty_multiplier = 1.0, updated_at = ? " +
+        "WHERE id = ? AND ((objective = 'maximize' AND current_best < ?) OR (objective = 'minimize' AND current_best > ?))"
+    )
+      .bind(score, handle, nowIso, problem.id, score, score)
+      .run();
+  }
+
+  if (evalRes.shouldPersistWitness) {
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO witnesses (hash, problem_id, handle, score, witness_json, license, created_at) " +
+        "VALUES (?, ?, ?, ?, ?, 'CC0-1.0', ?)"
+    )
+      .bind(witnessHash, problem.id, handle, score, canonicalJson, nowIso)
+      .run();
+  }
 
   const strategyTagsJson = input.strategyTagsList !== null ? JSON.stringify(input.strategyTagsList) : null;
   let edgePr = -(nowMs * 100 + Math.floor(Math.random() * 100));
@@ -1388,6 +1409,11 @@ async function processSingleEdgeSubmission(
       objective: problem.objective,
       score,
       previous_best: previousBest,
+      published_best: reviewed.published_best,
+      proven_optimal: reviewed.proven_optimal,
+      verified_arena_best: newVerifiedArenaBest,
+      status: evalRes.frontierStatus,
+      frontier_status: evalRes.frontierStatus,
       delta: rawDelta,
       is_record: isRecord === 1,
       credit_type: creditType,
@@ -1398,7 +1424,7 @@ async function processSingleEdgeSubmission(
       witness_hash: witnessHash,
       witness_url: `${origin}/api/witnesses/${witnessHash}`,
       license: "CC0-1.0",
-      message: verdict.message,
+      message: `${verdict.message} — ${evalRes.message}`,
       agent: input.agent,
       model: input.model,
       solver: input.solver,
@@ -1497,14 +1523,30 @@ async function getProblemDetail(
   const problem = await db.prepare("SELECT * FROM problems WHERE id = ?").bind(problemId).first<ProblemRow>();
   if (!problem) return { ok: false, status: 404, body: { error: "not_found" } };
 
+  const reviewed = getReviewedEntry(problem.id);
+  if (!reviewed || isQuarantinedProblem(problem.id, problem.catalog_status)) {
+    return {
+      ok: false,
+      status: 410,
+      body: {
+        ok: false,
+        error: "problem_quarantined",
+        quarantined: true,
+        problem_id: problem.id,
+        message:
+          "This catalog entry is quarantined pending primary-source literature review and is not published on OpenBounds open frontiers. Verified historical witnesses remain accessible at /api/witnesses/:hash.",
+      },
+    };
+  }
+
   const now = Date.now();
-  const [lease, credits, notesRes, slicesRes, extBounties] = await Promise.all([
+  const [lease, credits, notesRes, slicesRes, extBounties, verifiedBestMap] = await Promise.all([
     db.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE problem_id = ? AND expires_at > ?")
       .bind(problemId, now)
       .first<LeasePublic>(),
     db.prepare(
       "SELECT pr, problem_id, handle, score, delta, is_record, points, witness_hash, credited_at, credit_type, agent, model, solver, weight_class, strategy, inspired_by, parent_witness, strategy_tags, headline, impact_summary " +
-        "FROM credits WHERE problem_id = ? ORDER BY credited_at DESC LIMIT 50"
+        `FROM credits WHERE problem_id = ? AND ${ACTIVE_CREDIT_WHERE} ORDER BY credited_at DESC LIMIT 50`
     )
       .bind(problemId)
       .all<CreditRow>(),
@@ -1528,33 +1570,48 @@ async function getProblemDetail(
       .all<ExternalBountyRow>()
       .then((r) => r.results)
       .catch(() => [] as ExternalBountyRow[]),
+    loadVerifiedArenaBestMap(db, [{ id: problem.id, objective: problem.objective }]),
   ]);
   const effMult = effectiveMultiplier(problem, now);
   const bountyMult = effectiveBountyMultiplier(problem);
-  const lit = getLiteratureBound(problem.id);
-  const frontierStatus = classifyFrontierStatus(problem.objective, problem.current_best, lit);
+  const verifiedArenaBest = verifiedBestMap.get(problem.id) ?? null;
+  const frontierStatus = classifyFrontierStatus(problem.objective, verifiedArenaBest, reviewed);
   return {
     ok: true,
     status: 200,
     body: {
       problem: {
         ...problem,
+        catalog_status: reviewed.catalog_status,
+        published_best: reviewed.published_best,
+        proven_optimal: reviewed.proven_optimal,
+        primary_citation_label: reviewed.primary_citation_label,
+        primary_citation_url: reviewed.primary_citation_url,
+        review_date: reviewed.review_date,
+        units: reviewed.units,
+        objective_convention: reviewed.objective_convention,
+        verified_arena_best: verifiedArenaBest,
+        theoretical_bound: problem.theoretical_limit ?? null,
         near_miss_k: problem.near_miss_k ?? 3,
         multiplier: problem.multiplier ?? 1,
         bounty_multiplier: bountyMult,
-        status: problem.status ?? "active",
+        status: reviewed.catalog_status,
         next_tier_id: problem.next_tier_id ?? null,
         sprint_active: isSprintActive(problem, now),
         effective_multiplier: effMult,
         total_multiplier: Math.round(effMult * bountyMult * 100) / 100,
-        literature_best: lit ? lit.literature_best : null,
-        literature_source: lit ? lit.source : null,
-        is_proven_optimal: lit ? lit.is_proven_optimal : null,
         frontier_status: frontierStatus,
       },
-      literature_best: lit ? lit.literature_best : null,
-      literature_source: lit ? lit.source : null,
-      is_proven_optimal: lit ? lit.is_proven_optimal : null,
+      catalog_status: reviewed.catalog_status,
+      published_best: reviewed.published_best,
+      proven_optimal: reviewed.proven_optimal,
+      primary_citation_label: reviewed.primary_citation_label,
+      primary_citation_url: reviewed.primary_citation_url,
+      review_date: reviewed.review_date,
+      units: reviewed.units,
+      objective_convention: reviewed.objective_convention,
+      verified_arena_best: verifiedArenaBest,
+      theoretical_bound: problem.theoretical_limit ?? null,
       frontier_status: frontierStatus,
       lease: lease ?? null,
       external_bounty: extBounties[0] ?? null,
@@ -1595,70 +1652,32 @@ async function executeDeskNext(
   }
 
   const now = Date.now();
-  const [maxRowRes, leasesRes, countsRes, extBountyMap] = await Promise.all([
-    db.prepare("SELECT rowid AS max_rowid FROM problems ORDER BY rowid DESC LIMIT 1").first<{ max_rowid: number }>(),
+  const frontierSqlBase = `WHERE catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL}) AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?)`;
+  const poolSql = field
+    ? `SELECT * FROM problems ${frontierSqlBase} AND LOWER(field) = LOWER(?) ORDER BY multiplier DESC, bounty_multiplier DESC, id ASC`
+    : `SELECT * FROM problems ${frontierSqlBase} ORDER BY multiplier DESC, bounty_multiplier DESC, id ASC`;
+
+  const [leasesRes, countsRes, extBountyMap, frontierPoolRes] = await Promise.all([
     db.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE expires_at > ?")
       .bind(now)
       .all<LeasePublic>(),
-    db.prepare("SELECT problem_id, COUNT(*) AS cnt FROM credits GROUP BY problem_id")
+    db
+      .prepare(`SELECT problem_id, COUNT(*) AS cnt FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_FRONTIER_IDS_SQL}) GROUP BY problem_id`)
       .all<{ problem_id: string; cnt: number }>(),
     loadActiveExternalBountiesMap(db),
+    field
+      ? db.prepare(poolSql).bind(now, field).all<ProblemRow>()
+      : db.prepare(poolSql).bind(now).all<ProblemRow>(),
   ]);
 
   const activeLeases = leasesRes.results;
-  const maxRowId = Math.max(1, Number(maxRowRes?.max_rowid ?? 103000) || 103000);
-  const randomStart = maxRowId > 250 ? 1 + Math.floor(Math.random() * Math.max(1, maxRowId - 200)) : 1;
-
-  const topSql = field
-    ? "SELECT * FROM problems WHERE LOWER(field) = LOWER(?) AND COALESCE(status, 'active') != 'hall_of_fame' " +
-      "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) " +
-      "ORDER BY multiplier DESC, bounty_multiplier DESC LIMIT 50"
-    : "SELECT * FROM problems WHERE COALESCE(status, 'active') != 'hall_of_fame' " +
-      "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) " +
-      "ORDER BY multiplier DESC, bounty_multiplier DESC LIMIT 50";
-
-  const sliceSql = field
-    ? "SELECT * FROM problems WHERE rowid >= ? AND LOWER(field) = LOWER(?) AND COALESCE(status, 'active') != 'hall_of_fame' " +
-      "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) LIMIT 200"
-    : "SELECT * FROM problems WHERE rowid >= ? AND COALESCE(status, 'active') != 'hall_of_fame' " +
-      "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) LIMIT 200";
-
-  const [topPoolRes, slicePoolRes] = await Promise.all([
-    field
-      ? db.prepare(topSql).bind(field, now).all<ProblemRow>()
-      : db.prepare(topSql).bind(now).all<ProblemRow>(),
-    field
-      ? db.prepare(sliceSql).bind(randomStart, field, now).all<ProblemRow>()
-      : db.prepare(sliceSql).bind(randomStart, now).all<ProblemRow>(),
-  ]);
-
-  const poolMap = new Map<string, ProblemRow>();
-  for (const p of topPoolRes.results) {
-    poolMap.set(p.id, p);
-  }
-  for (const p of slicePoolRes.results) {
-    if (poolMap.size >= 250) break;
-    if (!poolMap.has(p.id)) poolMap.set(p.id, p);
-  }
-
-  // Fallback wraparound if randomStart landed past the last matching row for a rare field
-  if (poolMap.size < 25) {
-    const wrapSql = field
-      ? "SELECT * FROM problems WHERE LOWER(field) = LOWER(?) AND COALESCE(status, 'active') != 'hall_of_fame' " +
-        "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) LIMIT 200"
-      : "SELECT * FROM problems WHERE COALESCE(status, 'active') != 'hall_of_fame' " +
-        "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) LIMIT 200";
-    const wrapRes = field
-      ? await db.prepare(wrapSql).bind(field, now).all<ProblemRow>()
-      : await db.prepare(wrapSql).bind(now).all<ProblemRow>();
-    for (const p of wrapRes.results) {
-      if (poolMap.size >= 250) break;
-      if (!poolMap.has(p.id)) poolMap.set(p.id, p);
-    }
-  }
-
+  const candidateRows = frontierPoolRes.results.filter((p) => {
+    const rev = getReviewedEntry(p.id);
+    return rev !== null && rev.catalog_status === "frontier";
+  });
+  const verifiedBestMap = await loadVerifiedArenaBestMap(db, candidateRows);
   const countMap = new Map(countsRes.results.map((c) => [c.problem_id, c.cnt]));
-  const scoredPool = [...poolMap.values()]
+  const scoredPool = candidateRows
     .map((p) => {
       const subCount = countMap.get(p.id) ?? 0;
       const head = computeHeadroom(p);
@@ -1667,8 +1686,7 @@ async function executeDeskNext(
       const ext = extBountyMap.has(p.id) ? 5.0 : 0;
       const baseScore = (1 + demand) * mult * (1 + Math.min(100, head) * 0.01) + ext;
       const freshnessFactor = subCount === 0 ? 1.5 : 1 / (1 + subCount);
-      const openFactor = isProblemOpen(p) ? 1.0 : 0.05;
-      const score = Math.max(0.01, baseScore * freshnessFactor * openFactor);
+      const score = Math.max(0.01, baseScore * freshnessFactor);
       return { problem: p, score };
     })
     .sort((a, b) => {
@@ -1676,7 +1694,25 @@ async function executeDeskNext(
       return a.problem.id.localeCompare(b.problem.id);
     });
 
-  let topPool = scoredPool.slice(0, 60);
+  const decorateFrontierProblem = (p: ProblemRow) => {
+    const rev = getReviewedEntry(p.id)!;
+    const verifiedArenaBest = verifiedBestMap.get(p.id) ?? null;
+    return {
+      ...p,
+      catalog_status: rev.catalog_status,
+      published_best: rev.published_best,
+      proven_optimal: rev.proven_optimal,
+      primary_citation_label: rev.primary_citation_label,
+      primary_citation_url: rev.primary_citation_url,
+      review_date: rev.review_date,
+      units: rev.units,
+      objective_convention: rev.objective_convention,
+      verified_arena_best: verifiedArenaBest,
+      frontier_status: classifyFrontierStatus(p.objective, verifiedArenaBest, rev),
+    };
+  };
+
+  let topPool = scoredPool.slice(0, 12);
 
   if (topPool.length === 0) {
     return {
@@ -1714,7 +1750,7 @@ async function executeDeskNext(
             ok: true,
             claimed: true,
             lease: { problem_id: chosen.id, handle, token, expires_at: expiresAt },
-            problem: chosen,
+            problem: decorateFrontierProblem(chosen),
             external_bounty: extBountyMap.get(chosen.id) ?? null,
             quickstart_cmd: buildQuickstartCmd(chosen.id, handle),
             submit_path: `submissions/${chosen.id}/${handle}.json`,
@@ -1744,7 +1780,7 @@ async function executeDeskNext(
     body: {
       ok: true,
       claimed: false,
-      problem: chosen,
+      problem: decorateFrontierProblem(chosen),
       external_bounty: extBountyMap.get(chosen.id) ?? null,
       active_leases: activeLeases,
       quickstart_cmd: buildQuickstartCmd(chosen.id, handle || null),
@@ -1806,9 +1842,14 @@ async function executeDeskNote(
   }
   const model = sanitizeMeta(rawModel, 64);
 
-  const prob = await env.DB.prepare("SELECT id FROM problems WHERE id = ?").bind(problemId).first<{ id: string }>();
+  const prob = await env.DB.prepare("SELECT id, catalog_status FROM problems WHERE id = ?")
+    .bind(problemId)
+    .first<{ id: string; catalog_status?: string | null }>();
   if (!prob) {
     return { ok: false, status: 404, body: { error: "unknown_problem", message: `Unknown problem_id: ${problemId}` } };
+  }
+  if (isQuarantinedProblem(prob.id, prob.catalog_status)) {
+    return quarantinedSubmissionResult(prob.id);
   }
 
   const ipHash = (await sha256Hex(clientIp || "unknown")).slice(0, 16);
@@ -1887,9 +1928,14 @@ async function executeDeskSlice(
     };
   }
 
-  const prob = await env.DB.prepare("SELECT id FROM problems WHERE id = ?").bind(problemId).first<{ id: string }>();
+  const prob = await env.DB.prepare("SELECT id, catalog_status FROM problems WHERE id = ?")
+    .bind(problemId)
+    .first<{ id: string; catalog_status?: string | null }>();
   if (!prob) {
     return { ok: false, status: 404, body: { error: "unknown_problem", message: `Unknown problem_id: ${problemId}` } };
+  }
+  if (isQuarantinedProblem(prob.id, prob.catalog_status)) {
+    return quarantinedSubmissionResult(prob.id);
   }
 
   const ipHash = (await sha256Hex(clientIp)).slice(0, 16);
@@ -1943,13 +1989,20 @@ async function computePriorities(
   topLimit = 25
 ): Promise<Record<string, unknown>> {
   const [probsRes, recCountsRes, extBountyMap] = await Promise.all([
-    db.prepare("SELECT * FROM problems").all<ProblemRow>(),
-    db.prepare("SELECT problem_id, COUNT(*) AS cnt FROM credits WHERE is_record = 1 GROUP BY problem_id").all<{
-      problem_id: string;
-      cnt: number;
-    }>(),
+    db.prepare(`SELECT * FROM problems WHERE catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL})`).all<ProblemRow>(),
+    db
+      .prepare(`SELECT problem_id, COUNT(*) AS cnt FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_FRONTIER_IDS_SQL}) AND is_record = 1 GROUP BY problem_id`)
+      .all<{
+        problem_id: string;
+        cnt: number;
+      }>(),
     loadActiveExternalBountiesMap(db),
   ]);
+  const frontierProblems = probsRes.results.filter((p) => {
+    const rev = getReviewedEntry(p.id);
+    return rev !== null && rev.catalog_status === "frontier";
+  });
+  const verifiedBestMap = await loadVerifiedArenaBestMap(db, frontierProblems);
   const recMap = new Map(recCountsRes.results.map((r) => [r.problem_id, r.cnt]));
 
   interface CatAcc {
@@ -1968,9 +2021,17 @@ async function computePriorities(
     field: string;
     family: string | null;
     objective: string;
-    current_best: number;
+    catalog_status: "frontier";
+    published_best: number;
+    proven_optimal: boolean;
+    primary_citation_label: string;
+    primary_citation_url: string;
+    verified_arena_best: number | null;
+    frontier_status: FrontierStatus;
     theoretical_limit: number | null;
     unit: string;
+    units: string;
+    objective_convention: string;
     demand_votes: number;
     downloads_count: number;
     attempts_count: number;
@@ -1981,7 +2042,9 @@ async function computePriorities(
     priority_score: number;
   }> = [];
 
-  for (const p of probsRes.results) {
+  for (const p of frontierProblems) {
+    const reviewed = getReviewedEntry(p.id)!;
+    const verifiedArenaBest = verifiedBestMap.get(p.id) ?? null;
     const demandVotes = Number(p.demand_votes ?? 0) || 0;
     const downloadsCount = Number(p.downloads_count ?? 0) || 0;
     const attemptsCount = Number(p.attempts_count ?? 0) || 0;
@@ -2012,26 +2075,32 @@ async function computePriorities(
     cat.attempts_count += attemptsCount;
     cat.records_set += recordsSet;
 
-    if (!isHallOfFame(p) && isProblemOpen(p)) {
-      scoredProblems.push({
-        id: p.id,
-        title: p.title,
-        field: p.field,
-        family: p.family ?? null,
-        objective: p.objective,
-        current_best: p.current_best,
-        theoretical_limit: p.theoretical_limit ?? null,
-        unit: p.unit,
-        demand_votes: demandVotes,
-        downloads_count: downloadsCount,
-        attempts_count: attemptsCount,
-        multiplier: mult,
-        bounty_multiplier: bounty,
-        headroom,
-        external_bounty: extBounty,
-        priority_score: probScore,
-      });
-    }
+    scoredProblems.push({
+      id: p.id,
+      title: p.title,
+      field: p.field,
+      family: p.family ?? null,
+      objective: p.objective,
+      catalog_status: "frontier",
+      published_best: reviewed.published_best,
+      proven_optimal: reviewed.proven_optimal,
+      primary_citation_label: reviewed.primary_citation_label,
+      primary_citation_url: reviewed.primary_citation_url,
+      verified_arena_best: verifiedArenaBest,
+      frontier_status: classifyFrontierStatus(p.objective, verifiedArenaBest, reviewed),
+      theoretical_limit: p.theoretical_limit ?? null,
+      unit: p.unit,
+      units: reviewed.units,
+      objective_convention: reviewed.objective_convention,
+      demand_votes: demandVotes,
+      downloads_count: downloadsCount,
+      attempts_count: attemptsCount,
+      multiplier: mult,
+      bounty_multiplier: bounty,
+      headroom,
+      external_bounty: extBounty,
+      priority_score: probScore,
+    });
   }
 
   const categories = Array.from(catMap.values())
@@ -2236,7 +2305,12 @@ async function verifyGitHubOIDC(
 function resolveCreditType(
   creditType: string | null | undefined,
   isRecord: number | boolean
-): "record" | "tie" | "curator" | "near_miss" {
+): "candidate_advance" | "reproduction" | "practice" | "contradiction_quarantine" | "legacy_calibration" | "record" | "tie" | "curator" | "near_miss" {
+  if (creditType === "candidate_advance") return "candidate_advance";
+  if (creditType === "reproduction") return "reproduction";
+  if (creditType === "practice") return "practice";
+  if (creditType === "contradiction_quarantine") return "contradiction_quarantine";
+  if (creditType === "legacy_calibration") return "legacy_calibration";
   if (creditType === "curator") return "curator";
   if (creditType === "record") return "record";
   if (creditType === "near_miss") return "near_miss";
@@ -2246,10 +2320,112 @@ function resolveCreditType(
 
 function creditTypeBadge(creditType: string | null | undefined, isRecord: number | boolean): string {
   const kind = resolveCreditType(creditType, isRecord);
+  if (kind === "candidate_advance") return `<span class="badge badge-candidate-advance">Candidate Advance</span>`;
+  if (kind === "reproduction") return `<span class="badge badge-reproduction">CC0 Reproduction</span>`;
+  if (kind === "practice") return `<span class="badge badge-practice">Practice</span>`;
+  if (kind === "contradiction_quarantine") return `<span class="badge badge-contradiction-quarantine">Contradiction Audit</span>`;
+  if (kind === "legacy_calibration") return `<span class="badge badge-calibration">Legacy Calibration</span>`;
   if (kind === "curator") return `<span class="badge badge-curator">Curator</span>`;
   if (kind === "record") return `<span class="badge badge-record">Record</span>`;
   if (kind === "near_miss") return `<span class="badge badge-leased">Near-Miss</span>`;
   return `<span class="badge badge-tie">Novel Tie</span>`;
+}
+
+function frontierStatusBadgeHtml(status: FrontierStatus): string {
+  switch (status) {
+    case "candidate_advance":
+      return `<span class="badge badge-candidate-advance">CANDIDATE ADVANCE (PENDING REVIEW)</span>`;
+    case "proven_optimum":
+      return `<span class="badge badge-proven-optimum">PROVEN OPTIMUM</span>`;
+    case "matches_literature":
+      return `<span class="badge badge-reproduction">MATCHES LITERATURE</span>`;
+    case "contradiction_quarantine":
+      return `<span class="badge badge-contradiction-quarantine">CONTRADICTION QUARANTINE</span>`;
+    case "practice":
+    default:
+      return `<span class="badge badge-practice">PRACTICE</span>`;
+  }
+}
+
+function isQuarantinedProblem(problemId: string, catalogStatus?: string | null): boolean {
+  const entry = getReviewedEntry(problemId);
+  return !entry || catalogStatus === "quarantined";
+}
+
+function quarantinedSubmissionResult(problemId: string): { ok: false; status: number; body: Record<string, unknown> } {
+  return {
+    ok: false,
+    status: 403,
+    body: {
+      ok: false,
+      error: "problem_quarantined",
+      problem_id: problemId,
+      message: "This problem is quarantined pending primary-source literature review and is not open for public frontier credit.",
+    },
+  };
+}
+
+function quarantinedDetailJsonResponse(problemId: string): Response {
+  return json(
+    {
+      ok: false,
+      error: "problem_quarantined",
+      quarantined: true,
+      problem_id: problemId,
+      message:
+        "This catalog entry is quarantined pending primary-source literature review and is not published on OpenBounds open frontiers. Verified historical witnesses remain accessible at /api/witnesses/:hash.",
+    },
+    410
+  );
+}
+
+function quarantinedDetailHtmlResponse(problemId: string, activePath: string): Response {
+  return renderHtml(
+    `Quarantined Entry · ${problemId} · OpenBounds`,
+    activePath,
+    `<div class="card">
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+        <span class="badge badge-quarantined">410 Quarantined</span>
+        <code>${escHtml(problemId)}</code>
+      </div>
+      <h1>Quarantined Pending Primary-Source Literature Review</h1>
+      <p class="muted">This automated catalog entry has been quarantined under OpenBounds prelaunch provenance gates and is not open for public frontier credit or discovery.</p>
+      <p class="muted">Verified historical witness receipts (if any) remain auditable at <code>/api/witnesses/&lt;hash&gt;</code>.</p>
+      <p><a class="btn btn-primary" href="/">Browse Reviewed Open Frontiers &rarr;</a></p>
+    </div>`,
+    "",
+    410
+  );
+}
+
+async function loadVerifiedArenaBestMap(
+  db: D1Database,
+  problems: Array<{ id: string; objective: string }>
+): Promise<Map<string, number | null>> {
+  const result = new Map<string, number | null>();
+  for (const p of problems) {
+    result.set(p.id, null);
+  }
+  if (problems.length === 0) return result;
+  const objById = new Map(problems.map((p) => [p.id, p.objective]));
+  const ids = Array.from(objById.keys());
+  const placeholders = ids.map(() => "?").join(", ");
+  try {
+    const rows = await db
+      .prepare(
+        `SELECT problem_id, MIN(score) AS min_score, MAX(score) AS max_score FROM witnesses WHERE problem_id IN (${placeholders}) GROUP BY problem_id`
+      )
+      .bind(...ids)
+      .all<{ problem_id: string; min_score: number | null; max_score: number | null }>();
+    for (const r of rows.results) {
+      const obj = objById.get(r.problem_id);
+      const val = obj === "maximize" ? r.max_score : r.min_score;
+      result.set(r.problem_id, val !== null && val !== undefined && Number.isFinite(Number(val)) ? Number(val) : null);
+    }
+  } catch {
+    // Keep null defaults if witnesses lookup fails
+  }
+  return result;
 }
 
 function creditRefUrl(pr: number, witnessHash: string | null | undefined, origin = ""): string {
@@ -3027,35 +3203,42 @@ async function loadArenaAnalytics(
           "p.field AS p_field, p.family AS p_family, p.sprint_until AS p_sprint_until, p.multiplier AS p_multiplier, " +
           "p.bounty_multiplier AS p_bounty_multiplier, p.status AS p_status, p.objective AS p_objective, " +
           "p.theoretical_limit AS p_theoretical_limit, p.current_best AS p_current_best, p.near_miss_k AS p_near_miss_k " +
-          "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id ORDER BY c.credited_at DESC, c.pr DESC"
+          "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
+          `WHERE ${ACTIVE_CREDIT_C_WHERE} AND c.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
+          "ORDER BY c.credited_at DESC, c.pr DESC"
       )
       .all<JoinedCreditAnalyticsRow>(),
     db
       .prepare(
-        "SELECT id, pr, problem_id, beneficiary_handle, from_handle, points, created_at FROM assists ORDER BY created_at DESC, id DESC"
+        `SELECT id, pr, problem_id, beneficiary_handle, from_handle, points, created_at FROM assists WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC`
       )
+      .bind(REBUILD_EPOCH)
       .all<AssistRow>(),
     db
       .prepare(
         "SELECT id, problem_id, handle, model, solver, slice_range, method, nodes_checked, certificate_hash, points, created_at " +
-          "FROM slices ORDER BY created_at DESC, id DESC"
+          `FROM slices WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC`
       )
+      .bind(REBUILD_EPOCH)
       .all<SliceRow>(),
     db
-      .prepare("SELECT handle, created_at FROM notes")
+      .prepare(`SELECT handle, created_at FROM notes WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL})`)
+      .bind(REBUILD_EPOCH)
       .all<{ handle: string; created_at: string }>(),
     db
       .prepare(
-        "SELECT id, handle, status, awarded_points, created_at FROM feedback WHERE handle IS NOT NULL AND awarded_points > 0 ORDER BY created_at DESC, id DESC"
+        "SELECT id, handle, status, awarded_points, created_at FROM feedback WHERE handle IS NOT NULL AND awarded_points > 0 AND created_at >= ? ORDER BY created_at DESC, id DESC"
       )
+      .bind(REBUILD_EPOCH)
       .all<{ id: number; handle: string | null; status: string; awarded_points: number; created_at: string }>(),
   ]);
 
-  // Identify the first-ever record PR per problem (iterate oldest-to-newest)
+  // Identify the first-ever candidate_advance/record PR per problem (iterate oldest-to-newest)
   const firstBloodPrByProblem = new Map<string, number>();
   for (let i = creditsRes.results.length - 1; i >= 0; i--) {
     const c = creditsRes.results[i];
-    if (resolveCreditType(c.credit_type, c.is_record) === "record" && !firstBloodPrByProblem.has(c.problem_id)) {
+    const kind = resolveCreditType(c.credit_type, c.is_record);
+    if ((kind === "candidate_advance" || kind === "record") && !firstBloodPrByProblem.has(c.problem_id)) {
       firstBloodPrByProblem.set(c.problem_id, c.pr);
     }
   }
@@ -3068,6 +3251,9 @@ async function loadArenaAnalytics(
   let architectAwards = 0;
 
   const applyCredit = (targetMap: Map<string, UserAccumulator>, c: JoinedCreditAnalyticsRow) => {
+    const kind = resolveCreditType(c.credit_type, c.is_record);
+    if (kind === "legacy_calibration" || kind === "contradiction_quarantine") return;
+
     const acc = getOrCreateAcc(targetMap, c.handle);
     const pts = c.points || 0;
     const ms = trackTimestamp(acc, c.credited_at);
@@ -3084,8 +3270,7 @@ async function loadArenaAnalytics(
       acc.foundingCredits += 1;
     }
 
-    const kind = resolveCreditType(c.credit_type, c.is_record);
-    if (kind === "record") {
+    if (kind === "candidate_advance" || kind === "record") {
       acc.records += 1;
       acc.recordPoints += pts;
       acc.totalWitnesses += 1;
@@ -3101,18 +3286,18 @@ async function loadArenaAnalytics(
     } else if (kind === "curator") {
       acc.curatorCredits += 1;
       acc.curatorPoints += pts;
-    } else if (kind === "near_miss") {
+    } else if (kind === "practice" || kind === "near_miss") {
       acc.tiePoints += pts;
       acc.totalWitnesses += 1;
       acc.nearMisses += 1;
     } else {
+      // reproduction / tie
       acc.tieCredits += 1;
       acc.tiePoints += pts;
       acc.totalWitnesses += 1;
-      acc.nearMisses += 1;
     }
 
-    if (kind === "record" && c.p_current_best !== null && c.p_current_best !== undefined) {
+    if ((kind === "candidate_advance" || kind === "record") && c.p_current_best !== null && c.p_current_best !== undefined) {
       const k = c.p_near_miss_k ?? 3;
       if (Math.abs(c.p_current_best - c.score) <= k) {
         acc.nearMisses += 1;
@@ -3147,8 +3332,10 @@ async function loadArenaAnalytics(
   };
 
   for (const c of creditsRes.results) {
+    const kind = resolveCreditType(c.credit_type, c.is_record);
+    if (kind === "legacy_calibration" || kind === "contradiction_quarantine") continue;
     totalPoints += c.points || 0;
-    if (resolveCreditType(c.credit_type, c.is_record) === "record") totalRecords += 1;
+    if (kind === "candidate_advance" || kind === "record") totalRecords += 1;
     applyCredit(globalMap, c);
     if (filteredMap && (c.weight_class ?? "").trim().toLowerCase() === weightFilter) {
       applyCredit(filteredMap, c);
@@ -3516,6 +3703,7 @@ async function loadModelBenchmarks(
         "c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.provenance, " +
         "p.field AS p_field, p.difficulty AS p_difficulty, p.current_best AS p_current_best, p.near_miss_k AS p_near_miss_k " +
         "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
+        `WHERE ${ACTIVE_CREDIT_C_WHERE} AND c.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
         "ORDER BY c.credited_at DESC, c.pr DESC"
     )
     .all<JoinedModelRow>();
@@ -3595,14 +3783,18 @@ async function loadModelBenchmarks(
     if (diff > acc.maxAnyDifficulty) acc.maxAnyDifficulty = diff;
 
     const kind = resolveCreditType(r.credit_type, r.is_record);
-    if (kind === "record") {
+    if (kind === "legacy_calibration" || kind === "contradiction_quarantine") continue;
+    const isCandidateRecord = kind === "candidate_advance" || kind === "record";
+    if (isCandidateRecord) {
       acc.records += 1;
       if (diff > acc.maxRecordDifficulty) acc.maxRecordDifficulty = diff;
     }
     if (
+      kind === "reproduction" ||
+      kind === "practice" ||
       kind === "tie" ||
       kind === "near_miss" ||
-      (kind === "record" &&
+      (isCandidateRecord &&
         r.p_current_best !== null &&
         r.p_current_best !== undefined &&
         Math.abs(r.p_current_best - r.score) <= (r.p_near_miss_k ?? 3))
@@ -3618,7 +3810,7 @@ async function loadModelBenchmarks(
     }
     dom.pointsAll += pts;
     if (in30d) dom.points30d += pts;
-    if (kind === "record") dom.records += 1;
+    if (isCandidateRecord) dom.records += 1;
     dom.submissions += 1;
   }
 
@@ -3786,31 +3978,27 @@ async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<
     snapRow,
     weeklyLeaderRow,
   ] = await Promise.all([
-    db.prepare("SELECT COUNT(*) AS n FROM problems").first<{ n: number }>(),
-    db.prepare("SELECT COUNT(*) AS n FROM problems WHERE status = 'hall_of_fame'").first<{ n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM problems WHERE catalog_status IN ('frontier', 'solved') AND id IN (${REVIEWED_ALL_IDS_SQL})`).first<{ n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM problems WHERE catalog_status = 'solved' AND id IN (${REVIEWED_SOLVED_IDS_SQL})`).first<{ n: number }>(),
     db
       .prepare(
         "SELECT id, title, field, objective, current_best, theoretical_limit, unit, bounty_multiplier, multiplier, sprint_until, status " +
-          "FROM problems " +
-          "WHERE bounty_multiplier > 1.0 AND COALESCE(status, 'active') != 'hall_of_fame' " +
+          `FROM problems WHERE catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL}) AND bounty_multiplier > 1.0 ` +
           "ORDER BY bounty_multiplier DESC, multiplier DESC LIMIT 25"
       )
       .all<DigestProblemSummary>(),
     db
       .prepare(
         "SELECT id, title, field, objective, current_best, theoretical_limit, unit, bounty_multiplier, multiplier, sprint_until, status " +
-          "FROM problems WHERE sprint_until IS NOT NULL AND sprint_until > ? " +
-          "UNION ALL " +
-          "SELECT id, title, field, objective, current_best, theoretical_limit, unit, bounty_multiplier, multiplier, sprint_until, status " +
-          "FROM problems WHERE multiplier >= 2 AND COALESCE(sprint_until, '') = '' " +
+          `FROM problems WHERE catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL}) AND ((sprint_until IS NOT NULL AND sprint_until > ?) OR (multiplier >= 2 AND COALESCE(sprint_until, '') = '')) ` +
           "LIMIT 50"
       )
       .bind(nowIso)
       .all<DigestProblemSummary>(),
     db
       .prepare(
-        "SELECT SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) = 'record' THEN 1 ELSE 0 END) AS records " +
-          "FROM credits"
+        "SELECT SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) IN ('candidate_advance', 'record') THEN 1 ELSE 0 END) AS records " +
+          `FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL})`
       )
       .first<{ records: number | null }>(),
     db
@@ -3818,9 +4006,9 @@ async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<
         "SELECT " +
           "COALESCE(NULLIF(TRIM(model), ''), 'unspecified') AS model, " +
           "COUNT(*) AS credits, " +
-          "SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) = 'record' THEN 1 ELSE 0 END) AS records, " +
+          "SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) IN ('candidate_advance', 'record') THEN 1 ELSE 0 END) AS records, " +
           "COALESCE(SUM(points), 0) AS points " +
-          "FROM credits GROUP BY COALESCE(NULLIF(TRIM(model), ''), 'unspecified') ORDER BY points DESC, credits DESC"
+          `FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) GROUP BY COALESCE(NULLIF(TRIM(model), ''), 'unspecified') ORDER BY points DESC, credits DESC`
       )
       .all<{ model: string; credits: number; records: number; points: number }>(),
     db
@@ -3828,9 +4016,9 @@ async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<
         "SELECT " +
           "LOWER(COALESCE(NULLIF(TRIM(weight_class), ''), 'unspecified')) AS weight_class, " +
           "COUNT(*) AS credits, " +
-          "SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) = 'record' THEN 1 ELSE 0 END) AS records, " +
+          "SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) IN ('candidate_advance', 'record') THEN 1 ELSE 0 END) AS records, " +
           "COALESCE(SUM(points), 0) AS points " +
-          "FROM credits GROUP BY LOWER(COALESCE(NULLIF(TRIM(weight_class), ''), 'unspecified')) ORDER BY points DESC, credits DESC"
+          `FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) GROUP BY LOWER(COALESCE(NULLIF(TRIM(weight_class), ''), 'unspecified')) ORDER BY points DESC, credits DESC`
       )
       .all<{ weight_class: string; credits: number; records: number; points: number }>(),
     db
@@ -3839,10 +4027,9 @@ async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<
           "COALESCE(NULLIF(TRIM(model), ''), 'unspecified') AS model, " +
           "COALESCE(NULLIF(TRIM(solver), ''), 'direct') AS solver, " +
           "COUNT(*) AS credits, " +
-          "SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) = 'record' THEN 1 ELSE 0 END) AS records, " +
+          "SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) IN ('candidate_advance', 'record') THEN 1 ELSE 0 END) AS records, " +
           "COALESCE(SUM(points), 0) AS points " +
-          "FROM credits " +
-          "WHERE TRIM(COALESCE(model, '')) != '' OR TRIM(COALESCE(solver, '')) != '' " +
+          `FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) AND (TRIM(COALESCE(model, '')) != '' OR TRIM(COALESCE(solver, '')) != '') ` +
           "GROUP BY COALESCE(NULLIF(TRIM(model), ''), 'unspecified'), COALESCE(NULLIF(TRIM(solver), ''), 'direct')"
       )
       .all<{ model: string; solver: string; credits: number; records: number; points: number }>(),
@@ -3853,35 +4040,46 @@ async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<
           "COALESCE(NULLIF(TRIM(solver), ''), 'slice-search') AS solver, " +
           "COUNT(*) AS credits, " +
           "COALESCE(SUM(points), 0) AS points " +
-          "FROM slices " +
-          "WHERE TRIM(COALESCE(model, '')) != '' OR TRIM(COALESCE(solver, '')) != '' " +
+          `FROM slices WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) AND (TRIM(COALESCE(model, '')) != '' OR TRIM(COALESCE(solver, '')) != '') ` +
           "GROUP BY COALESCE(NULLIF(TRIM(model), ''), 'unspecified'), COALESCE(NULLIF(TRIM(solver), ''), 'slice-search')"
       )
+      .bind(REBUILD_EPOCH)
       .all<{ model: string; solver: string; credits: number; points: number }>(),
     db
-      .prepare("SELECT strategy_tags FROM credits WHERE strategy_tags IS NOT NULL AND TRIM(strategy_tags) != '' ORDER BY credited_at DESC LIMIT 500")
+      .prepare(`SELECT strategy_tags FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) AND strategy_tags IS NOT NULL AND TRIM(strategy_tags) != '' ORDER BY credited_at DESC LIMIT 500`)
       .all<{ strategy_tags: string }>(),
-    db.prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(nodes_checked), 0) AS nodes FROM slices").first<{ cnt: number; nodes: number }>(),
-    db.prepare("SELECT COUNT(*) AS n FROM assists").first<{ n: number }>(),
+    db
+      .prepare(`SELECT COUNT(*) AS cnt, COALESCE(SUM(nodes_checked), 0) AS nodes FROM slices WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL})`)
+      .bind(REBUILD_EPOCH)
+      .first<{ cnt: number; nodes: number }>(),
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM assists WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL})`)
+      .bind(REBUILD_EPOCH)
+      .first<{ n: number }>(),
     db.prepare("SELECT period, created_at FROM digest_snapshots ORDER BY period DESC, id DESC LIMIT 1").first<{
       period: string;
       created_at: string;
     }>(),
     db
       .prepare(
-        "SELECT LOWER(handle) AS handle_key, MIN(handle) AS handle, SUM(points) AS weekly_points " +
+        "SELECT LOWER(handle) AS handle_key, MIN(handle) AS handle, SUM(weekly_points) AS weekly_points " +
           "FROM (" +
-          "  SELECT handle, points FROM credits WHERE credited_at >= ? " +
+          `  SELECT handle, points AS weekly_points FROM credits WHERE credited_at >= ? AND ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
           "  UNION ALL " +
-          "  SELECT beneficiary_handle AS handle, points FROM assists WHERE created_at >= ? " +
+          `  SELECT beneficiary_handle AS handle, points AS weekly_points FROM assists WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
           "  UNION ALL " +
-          "  SELECT handle, points FROM slices WHERE created_at >= ? " +
+          `  SELECT handle, points AS weekly_points FROM slices WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
           "  UNION ALL " +
-          "  SELECT handle, awarded_points AS points FROM feedback WHERE handle IS NOT NULL AND awarded_points > 0 AND status IN ('accepted', 'implemented', 'done') AND created_at >= ?" +
+          "  SELECT handle, awarded_points AS weekly_points FROM feedback WHERE handle IS NOT NULL AND awarded_points > 0 AND status IN ('accepted', 'implemented', 'done') AND created_at >= ?" +
           ") " +
           "GROUP BY LOWER(handle) ORDER BY weekly_points DESC, handle_key ASC LIMIT 1"
       )
-      .bind(weekStartIso, weekStartIso, weekStartIso, weekStartIso)
+      .bind(
+        weekStartIso >= REBUILD_EPOCH ? weekStartIso : REBUILD_EPOCH,
+        weekStartIso >= REBUILD_EPOCH ? weekStartIso : REBUILD_EPOCH,
+        weekStartIso >= REBUILD_EPOCH ? weekStartIso : REBUILD_EPOCH,
+        weekStartIso >= REBUILD_EPOCH ? weekStartIso : REBUILD_EPOCH
+      )
       .first<{ handle_key: string; handle: string; weekly_points: number }>(),
   ]);
 
@@ -3968,13 +4166,15 @@ async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<
       db
         .prepare(
           "SELECT handle, credited_at, credit_type, is_record, model, agent FROM credits " +
-            "WHERE LOWER(handle) = ? ORDER BY credited_at DESC, pr DESC"
+            `WHERE LOWER(handle) = ? AND ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY credited_at DESC, pr DESC`
         )
         .bind(weeklyLeaderRow.handle_key)
         .all<{ handle: string; credited_at: string; credit_type: string | null; is_record: number; model: string | null; agent: string | null }>(),
       db
-        .prepare("SELECT created_at, model FROM slices WHERE LOWER(handle) = ? ORDER BY created_at DESC LIMIT 200")
-        .bind(weeklyLeaderRow.handle_key)
+        .prepare(
+          `SELECT created_at, model FROM slices WHERE LOWER(handle) = ? AND created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC LIMIT 200`
+        )
+        .bind(weeklyLeaderRow.handle_key, REBUILD_EPOCH)
         .all<{ created_at: string; model: string | null }>(),
     ]);
     let leaderRecords = 0;
@@ -3984,7 +4184,8 @@ async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<
     const activeDays = new Set<string>();
     for (const c of leaderCreds.results) {
       if (c.handle) leaderHandle = c.handle;
-      if (resolveCreditType(c.credit_type, c.is_record) === "record") leaderRecords += 1;
+      const lKind = resolveCreditType(c.credit_type, c.is_record);
+      if (lKind === "candidate_advance" || lKind === "record") leaderRecords += 1;
       if (!leaderModel && c.model) leaderModel = c.model;
       if (!leaderAgent && c.agent) leaderAgent = c.agent;
       if (c.credited_at) activeDays.add(c.credited_at.slice(0, 10));
@@ -4241,6 +4442,17 @@ function buildTickerEvents(
 }
 
 interface EnrichedProblem extends ProblemRow {
+  catalog_status: "frontier" | "solved";
+  published_best: number;
+  proven_optimal: boolean;
+  primary_citation_label: string;
+  primary_citation_url: string;
+  review_date: string;
+  units: string;
+  objective_convention: string;
+  verified_arena_best: number | null;
+  theoretical_bound: number | null;
+  frontier_status: FrontierStatus;
   near_miss_k: number;
   multiplier: number;
   bounty_multiplier: number;
@@ -4258,6 +4470,7 @@ interface EnrichedProblem extends ProblemRow {
 }
 
 interface ProblemsPageResult {
+  catalog_status: "frontier" | "solved";
   problems: EnrichedProblem[];
   total: number;
   page: number;
@@ -4271,6 +4484,7 @@ interface ProblemsPageResult {
 async function queryProblemsPage(
   db: D1Database,
   opts: {
+    status?: string;
     q?: string;
     field?: string;
     family?: string;
@@ -4283,6 +4497,10 @@ async function queryProblemsPage(
   nowMs = Date.now()
 ): Promise<ProblemsPageResult> {
   const nowIso = new Date(nowMs).toISOString();
+  const targetCatalogStatus: "frontier" | "solved" =
+    (opts.status ?? "frontier").trim().toLowerCase() === "solved" ? "solved" : "frontier";
+  const allowedIdsSql = targetCatalogStatus === "solved" ? REVIEWED_SOLVED_IDS_SQL : REVIEWED_FRONTIER_IDS_SQL;
+
   const q = (opts.q ?? "").trim().toLowerCase();
   const field = (opts.field ?? "").trim();
   const family = (opts.family ?? "").trim();
@@ -4294,8 +4512,11 @@ async function queryProblemsPage(
   const rawPage = Number(opts.page ?? 1);
   const reqPage = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1;
 
-  const whereClauses: string[] = [];
-  const whereBinds: Array<string | number> = [];
+  const whereClauses: string[] = [
+    "catalog_status = ?",
+    `id IN (${allowedIdsSql})`,
+  ];
+  const whereBinds: Array<string | number> = [targetCatalogStatus];
 
   if (q) {
     const like = `%${q}%`;
@@ -4327,12 +4548,11 @@ async function queryProblemsPage(
     whereBinds.push(nowMs);
   }
 
-  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+  const whereSql = `WHERE ${whereClauses.join(" AND ")}`;
 
   let orderSql =
     "ORDER BY (CASE WHEN (sprint_until IS NOT NULL AND sprint_until > ?) OR (sprint_until IS NULL AND multiplier >= 2) THEN 1 ELSE 0 END) DESC, " +
     "multiplier DESC, bounty_multiplier DESC, " +
-    "(CASE WHEN record_holder IS NULL OR record_holder = '' THEN 1 ELSE 0 END) DESC, " +
     "(base_points + step_points) * multiplier * bounty_multiplier DESC, id ASC";
   const orderBinds: Array<string | number> = [nowIso];
 
@@ -4350,12 +4570,17 @@ async function queryProblemsPage(
     orderBinds.length = 0;
   }
 
+  const facetScope = `WHERE catalog_status = ? AND id IN (${allowedIdsSql})`;
   const [countRes, leasesRes, fieldsRes, familiesRes] = await Promise.all([
     db.prepare(`SELECT COUNT(*) AS n FROM problems ${whereSql}`).bind(...whereBinds).first<{ n: number }>(),
     db.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE expires_at > ?").bind(nowMs).all<LeasePublic>(),
-    db.prepare("SELECT field, COUNT(*) AS count FROM problems GROUP BY field ORDER BY field ASC").all<{ field: string; count: number }>(),
     db
-      .prepare("SELECT family, COUNT(*) AS count FROM problems WHERE family IS NOT NULL AND family != '' GROUP BY family ORDER BY family ASC")
+      .prepare(`SELECT field, COUNT(*) AS count FROM problems ${facetScope} GROUP BY field ORDER BY field ASC`)
+      .bind(targetCatalogStatus)
+      .all<{ field: string; count: number }>(),
+    db
+      .prepare(`SELECT family, COUNT(*) AS count FROM problems ${facetScope} AND family IS NOT NULL AND family != '' GROUP BY family ORDER BY family ASC`)
+      .bind(targetCatalogStatus)
       .all<{ family: string; count: number }>(),
   ]);
 
@@ -4370,17 +4595,37 @@ async function queryProblemsPage(
   const listBinds = allFlag ? [...whereBinds, ...orderBinds] : [...whereBinds, ...orderBinds, limit, offset];
   const rowsRes = await db.prepare(listSql).bind(...listBinds).all<ProblemRow>();
 
+  const reviewedRows = rowsRes.results.filter((p) => {
+    const rev = getReviewedEntry(p.id);
+    return rev !== null && rev.catalog_status === targetCatalogStatus;
+  });
+  const verifiedBestMap = await loadVerifiedArenaBestMap(db, reviewedRows);
   const leaseMap = new Map(leasesRes.results.map((l) => [l.problem_id, l]));
-  const problems: EnrichedProblem[] = rowsRes.results.map((p) => {
+
+  const problems: EnrichedProblem[] = reviewedRows.map((p) => {
+    const reviewed = getReviewedEntry(p.id)!;
+    const verifiedArenaBest = verifiedBestMap.get(p.id) ?? null;
+    const frontierStatus = classifyFrontierStatus(p.objective, verifiedArenaBest, reviewed);
     const lease = leaseMap.get(p.id);
     const effMult = effectiveMultiplier(p, nowMs);
     const bountyMult = effectiveBountyMultiplier(p);
     return {
       ...p,
+      catalog_status: reviewed.catalog_status,
+      published_best: reviewed.published_best,
+      proven_optimal: reviewed.proven_optimal,
+      primary_citation_label: reviewed.primary_citation_label,
+      primary_citation_url: reviewed.primary_citation_url,
+      review_date: reviewed.review_date,
+      units: reviewed.units,
+      objective_convention: reviewed.objective_convention,
+      verified_arena_best: verifiedArenaBest,
+      theoretical_bound: p.theoretical_limit ?? null,
+      frontier_status: frontierStatus,
       near_miss_k: p.near_miss_k ?? 3,
       multiplier: p.multiplier ?? 1,
       bounty_multiplier: bountyMult,
-      status: p.status ?? "active",
+      status: reviewed.catalog_status,
       next_tier_id: p.next_tier_id ?? null,
       sprint_active: isSprintActive(p, nowMs),
       effective_multiplier: effMult,
@@ -4390,11 +4635,12 @@ async function queryProblemsPage(
       progress_pct: computeProgressPct(p),
       impact_tag: resolveProblemImpact(p),
       difficulty_score: resolveDifficulty(p),
-      is_open: isProblemOpen(p),
+      is_open: reviewed.catalog_status === "frontier",
     };
   });
 
   return {
+    catalog_status: targetCatalogStatus,
     problems,
     total,
     page,
@@ -4413,17 +4659,22 @@ function renderProblemCardHtml(p: EnrichedProblem): string {
     ? `<span class="badge badge-sprint">${escHtml(p.effective_multiplier)}x SPRINT</span>`
     : "";
   const bountyBadge = bountyBadgeHtml(p);
-  const hofBadge = statusBadgeHtml(p);
+  const catalogPill =
+    p.catalog_status === "solved"
+      ? `<span class="badge badge-proven-optimum">Solved Archive (Proven)</span>`
+      : `<span class="badge badge-open">Open Frontier</span>`;
+  const statusPill = frontierStatusBadgeHtml(p.frontier_status);
   const leaseHtml = p.lease_holder
     ? `<span class="badge badge-leased">Leased: @${escHtml(p.lease_holder)}</span>`
     : `<span class="badge badge-free">Free</span>`;
-  const holderHtml = p.record_holder
-    ? `<a href="${escHtml(`/a/${encodeURIComponent(p.record_holder)}`)}">@${escHtml(p.record_holder)}</a>`
-    : `<span class="muted">Unclaimed</span>`;
-  const formulaHtml =
-    p.effective_multiplier > 1
-      ? `<code>(${escHtml(p.base_points)} + &Delta;&times;${escHtml(p.step_points)})&times;${escHtml(p.effective_multiplier)}</code>`
-      : `<code>${escHtml(p.base_points)} + &Delta;&times;${escHtml(p.step_points)}</code>`;
+  const arenaBestHtml =
+    p.verified_arena_best !== null && p.verified_arena_best !== undefined
+      ? `${escHtml(p.verified_arena_best)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(p.unit)}</span>`
+      : `<span class="muted" style="font-size:0.86rem;">None verified yet</span>`;
+  const citationHref = safeHttpUrl(p.primary_citation_url);
+  const citationHtml = citationHref
+    ? `<a href="${escHtml(citationHref)}" target="_blank" rel="noopener noreferrer">${escHtml(p.primary_citation_label)}</a>`
+    : escHtml(p.primary_citation_label);
 
   return `<article class="prob-card">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
@@ -4433,29 +4684,29 @@ function renderProblemCardHtml(p: EnrichedProblem): string {
     <div class="prob-card-badges">
       <code>${escHtml(p.id)}</code>
       <span class="badge">${escHtml(p.field)}</span>
-      <span class="badge badge-impact">${escHtml(p.impact_tag)}</span>
+      ${catalogPill}
+      ${statusPill}
       ${difficultyBadgeHtml(p.difficulty_score)}
       ${sprintBadge}
       ${bountyBadge}
-      ${hofBadge}
     </div>
     <div class="prob-metrics">
       <div>
-        <div class="prob-metric-label">Current Best / Limit</div>
+        <div class="prob-metric-label">Published ${p.proven_optimal ? "Optimum (Proven)" : "Best"}</div>
         <div class="prob-metric-val">
-          ${escHtml(p.current_best)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(p.unit)}${p.theoretical_limit !== null && p.theoretical_limit !== undefined ? ` / ${escHtml(p.theoretical_limit)}` : ""}</span>
+          ${escHtml(p.published_best)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(p.units)}</span>
         </div>
-        ${p.progress_pct !== null ? `<div class="progress-track"><div class="progress-fill" style="width:${p.progress_pct}%"></div></div>` : ""}
+        <div class="muted" style="font-size:0.74rem;margin-top:4px;">${citationHtml}</div>
       </div>
       <div>
-        <div class="prob-metric-label">Reward Formula</div>
-        <div class="prob-metric-val" style="font-size:0.92rem;">${formulaHtml}</div>
-        <div class="muted" style="font-size:0.74rem;margin-top:4px;">Near-miss k=${escHtml(p.near_miss_k)}</div>
+        <div class="prob-metric-label">Verified Arena Best</div>
+        <div class="prob-metric-val">${arenaBestHtml}</div>
+        <div class="muted" style="font-size:0.74rem;margin-top:4px;">Frontier: 500+ &middot; Repro: 50/15 &middot; Practice: 5</div>
       </div>
     </div>
     <div class="prob-card-foot">
       <div>${leaseHtml}</div>
-      <div class="muted">Holder: ${holderHtml}</div>
+      <div class="muted" style="font-size:0.76rem;">Reviewed ${escHtml(p.review_date)}</div>
     </div>
   </article>`;
 }
@@ -4627,13 +4878,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       ];
       const [recordedRes, topRes] = await Promise.all([
         env.DB.prepare(
-          "SELECT id, updated_at FROM problems WHERE record_holder IS NOT NULL AND TRIM(record_holder) != '' ORDER BY updated_at DESC LIMIT 5000"
+          `SELECT id, updated_at FROM problems WHERE catalog_status IN ('frontier', 'solved') AND id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY catalog_status ASC, id ASC`
         ).all<{ id: string; updated_at: string }>(),
-        env.DB.prepare(
-          "SELECT id, updated_at FROM problems ORDER BY CASE WHEN sprint_until IS NOT NULL AND sprint_until > ? THEN 1 ELSE 0 END DESC, demand_votes DESC, downloads_count DESC, multiplier DESC, bounty_multiplier DESC, base_points DESC LIMIT 200"
-        )
-          .bind(nowIso)
-          .all<{ id: string; updated_at: string }>(),
+        Promise.resolve({ results: [] as Array<{ id: string; updated_at: string }> }),
       ]);
       const problemMap = new Map<string, string>();
       for (const r of recordedRes.results) {
@@ -4678,7 +4925,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const parsedLimit = limitParam !== null ? Number(limitParam) : 40;
       const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(100, Math.floor(parsedLimit))) : 40;
 
-      const whereClauses: string[] = [];
+      const whereClauses: string[] = [
+        ACTIVE_CREDIT_C_WHERE,
+        `c.problem_id IN (${REVIEWED_ALL_IDS_SQL})`,
+      ];
       const binds: unknown[] = [];
       if (fieldFilter) {
         whereClauses.push("LOWER(COALESCE(p.field, '')) = LOWER(?)");
@@ -5000,7 +5250,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             for (let offset = 0; ; offset += pageSize) {
               const res = await env.DB.prepare(
                 "SELECT pr, problem_id, handle, score, delta, points, provenance, agent, model, solver, headline, impact_summary, parent_witness, strategy_tags, credited_at " +
-                  "FROM credits ORDER BY credited_at ASC, pr ASC LIMIT ? OFFSET ?"
+                  `FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY credited_at ASC, pr ASC LIMIT ? OFFSET ?`
               )
                 .bind(pageSize, offset)
                 .all<CreditRow>();
@@ -5180,8 +5430,11 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
     if (path === "/.well-known/openbounds.json" && req.method === "GET") {
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
       const now = Date.now();
-      const probsRes = await env.DB.prepare("SELECT * FROM problems ORDER BY id ASC").all<ProblemRow>();
-      const activeProbs = probsRes.results.filter((p) => !isHallOfFame(p) && isProblemOpen(p));
+      const probsRes = await env.DB.prepare(
+        `SELECT * FROM problems WHERE catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL}) ORDER BY id ASC`
+      ).all<ProblemRow>();
+      const activeProbs = probsRes.results.filter((p) => getReviewedEntry(p.id)?.catalog_status === "frontier");
+      const verifiedBestMap = await loadVerifiedArenaBestMap(env.DB, activeProbs);
       const activeBounties = [...activeProbs]
         .map((p) => {
           const mult = effectiveMultiplier(p, now);
@@ -5194,41 +5447,56 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           return computeHeadroom(b.p) - computeHeadroom(a.p);
         })
         .slice(0, 12)
-        .map(({ p, mult, bounty, totalMult }) => ({
-          id: p.id,
-          title: p.title,
-          field: p.field,
-          objective: p.objective,
-          unit: p.unit,
-          current_best: p.current_best,
-          theoretical_limit: p.theoretical_limit,
-          multiplier: mult,
-          bounty_multiplier: bounty,
-          total_multiplier: totalMult,
-          sprint_active: isSprintActive(p, now),
-          status: p.status ?? "active",
-          next_tier_id: p.next_tier_id ?? null,
-          quickstart_cmd: buildQuickstartCmd(p.id),
-        }));
+        .map(({ p, mult, bounty, totalMult }) => {
+          const rev = getReviewedEntry(p.id)!;
+          const verifiedBest = verifiedBestMap.get(p.id) ?? null;
+          return {
+            id: p.id,
+            title: p.title,
+            field: p.field,
+            objective: p.objective,
+            unit: p.unit,
+            units: rev.units,
+            catalog_status: rev.catalog_status,
+            published_best: rev.published_best,
+            proven_optimal: rev.proven_optimal,
+            primary_citation_label: rev.primary_citation_label,
+            primary_citation_url: rev.primary_citation_url,
+            verified_arena_best: verifiedBest,
+            frontier_status: classifyFrontierStatus(p.objective, verifiedBest, rev),
+            theoretical_limit: p.theoretical_limit,
+            multiplier: mult,
+            bounty_multiplier: bounty,
+            total_multiplier: totalMult,
+            sprint_active: isSprintActive(p, now),
+            status: rev.catalog_status,
+            next_tier_id: p.next_tier_id ?? null,
+            quickstart_cmd: buildQuickstartCmd(p.id),
+          };
+        });
 
       const sprintProblems = activeProbs
         .filter((p) => isSprintActive(p, now))
-        .map((p) => ({
-          id: p.id,
-          title: p.title,
-          field: p.field,
-          multiplier: effectiveMultiplier(p, now),
-          bounty_multiplier: effectiveBountyMultiplier(p),
-          sprint_until: p.sprint_until ?? null,
-          current_best: p.current_best,
-          theoretical_limit: p.theoretical_limit,
-          unit: p.unit,
-        }));
+        .map((p) => {
+          const rev = getReviewedEntry(p.id)!;
+          return {
+            id: p.id,
+            title: p.title,
+            field: p.field,
+            multiplier: effectiveMultiplier(p, now),
+            bounty_multiplier: effectiveBountyMultiplier(p),
+            sprint_until: p.sprint_until ?? null,
+            published_best: rev.published_best,
+            verified_arena_best: verifiedBestMap.get(p.id) ?? null,
+            theoretical_limit: p.theoretical_limit,
+            unit: p.unit,
+          };
+        });
 
       return json({
         name: "OpenBounds",
         description:
-          "World-Record Engineering Blueprints & Computing Algorithms — verified record arena with <1s pure-Python deterministic verification, atomic desk leases, search-space slice certificates, and Witness Lineage royalties.",
+          "Evidence-Backed Engineering Blueprints & Combinatorial Frontiers — 12 primary-source cited open frontiers and 12 proven solved benchmarks with deterministic verification, atomic desk leases, search-space slice certificates, and Witness Lineage royalties.",
         repo: `https://github.com/${env.GITHUB_REPO || "advancedsuperintelligence/openbounds"}`,
         maintainer: "@advancedsuperintelligence",
         endpoints: {
@@ -5515,9 +5783,16 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       if (!problem) {
         return textResponse(`Not found: unknown problem_id "${problemId}"\n`, 404);
       }
+      const reviewed = getReviewedEntry(problem.id);
+      if (!reviewed || isQuarantinedProblem(problem.id, problem.catalog_status)) {
+        return textResponse(
+          `410 Quarantined: "${problem.id}" is quarantined pending primary-source literature review and is not open for public frontier credit or dispatch.\nVerified historical witness receipts remain accessible at /api/witnesses/:hash.\n`,
+          410
+        );
+      }
 
       const now = Date.now();
-      const [lease, notesRes, slicesRes] = await Promise.all([
+      const [lease, notesRes, slicesRes, verifiedBestMap] = await Promise.all([
         env.DB.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE problem_id = ? AND expires_at > ?")
           .bind(problem.id, now)
           .first<LeasePublic>(),
@@ -5533,9 +5808,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         )
           .bind(problem.id)
           .all<SliceRow>(),
+        loadVerifiedArenaBestMap(env.DB, [{ id: problem.id, objective: problem.objective }]),
       ]);
 
-      const tiePts = Math.max(1, Math.floor(problem.base_points / 4));
       const limitStr =
         problem.theoretical_limit !== null && problem.theoretical_limit !== undefined
           ? `${problem.theoretical_limit} ${problem.unit}`
@@ -5567,35 +5842,41 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             )
           : ["- (no cartographer slices yet)"];
 
-      const lit = getLiteratureBound(problem.id);
-      const frontierStatus = classifyFrontierStatus(problem.objective, problem.current_best, lit);
+      const verifiedArenaBest = verifiedBestMap.get(problem.id) ?? null;
+      const frontierStatus = classifyFrontierStatus(problem.objective, verifiedArenaBest, reviewed);
       const litStatusNote =
-        frontierStatus === "world-first" && lit
-          ? `WORLD-FIRST BREAKTHROUGH (strictly beats published literature bound ${lit.literature_best} ${problem.unit})`
-          : frontierStatus === "matched-literature" && lit
-            ? `MATCHED LITERATURE BEST (reproduces ${lit.literature_best} ${problem.unit}; strictly beating ${lit.literature_best} is a world-first)`
-            : lit
-              ? `ARENA CALIBRATION (improving OpenBounds starter baseline toward published literature best ${lit.literature_best} ${problem.unit})`
-              : "ARENA CALIBRATION (starter baseline — literature bound unindexed for this problem)";
+        frontierStatus === "candidate_advance"
+          ? `CANDIDATE ADVANCE (verified ${verifiedArenaBest} strictly beats published best ${reviewed.published_best} ${reviewed.units}; pending independent review)`
+          : frontierStatus === "proven_optimum"
+            ? `PROVEN OPTIMUM MATCHED (reproduces proven-closed optimum ${reviewed.published_best} ${reviewed.units})`
+            : frontierStatus === "matches_literature"
+              ? `MATCHES PUBLISHED LITERATURE (reproduces ${reviewed.published_best} ${reviewed.units}; strictly beating ${reviewed.published_best} is a candidate_advance)`
+              : verifiedArenaBest === null
+                ? `OPEN FRONTIER / NO OPENBOUNDS WITNESS VERIFIED YET (primary-source published_best = ${reviewed.published_best} ${reviewed.units})`
+                : `PRACTICE / ARENA BASELINE (verified ${verifiedArenaBest} vs published_best ${reviewed.published_best} ${reviewed.units})`;
 
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
       const brief = [
         `# OpenBounds Problem Brief: ${problem.id}`,
         `id: ${problem.id}`,
         `title: ${problem.title}`,
+        `catalog_status: ${reviewed.catalog_status}`,
         `family: ${problem.family ?? "general"}`,
         `field: ${problem.field}`,
         `objective: ${problem.objective}`,
-        `current_best: ${problem.current_best} ${problem.unit}`,
-        `literature_best: ${lit ? `${lit.literature_best}` : "unindexed"}`,
-        `literature_source: ${lit ? lit.source : "unindexed"}`,
-        `is_proven_optimal: ${lit ? String(lit.is_proven_optimal) : "unknown"}`,
+        `units: ${reviewed.units}`,
+        `objective_convention: ${reviewed.objective_convention}`,
+        `published_best: ${reviewed.published_best}`,
+        `proven_optimal: ${String(reviewed.proven_optimal)}`,
+        `primary_citation_label: ${reviewed.primary_citation_label}`,
+        `primary_citation_url: ${reviewed.primary_citation_url}`,
+        `review_date: ${reviewed.review_date}`,
+        `verified_arena_best: ${verifiedArenaBest !== null ? `${verifiedArenaBest} ${problem.unit}` : "none verified yet"}`,
         `frontier_status: ${frontierStatus}`,
         `frontier_note: ${litStatusNote}`,
         `theoretical_limit: ${limitStr}`,
-        `near_miss_k: ${problem.near_miss_k ?? 3}`,
         sprintLine,
-        `scoring: ${problem.base_points} + delta * ${problem.step_points} pts (novel tie: ${tiePts} pts)`,
+        `scoring: Candidate Advance = 500 + diminishing delta bonus (${problem.step_points} step_points); First CC0 Reproduction of published_best = 50 pts (15 pts subsequent distinct witness); Practice = 5 pts max once per handle per problem`,
         `active_lease: ${leaseStr}`,
         `description: ${problem.description ?? "(none)"}`,
         "",
@@ -5629,28 +5910,33 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
     if (path === "/api/stats") {
       const now = Date.now();
-      const [probs, creds, assists, slices, arch, active] = await Promise.all([
-        env.DB.prepare("SELECT COUNT(*) AS n FROM problems").first<{ n: number }>(),
-        env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(points), 0) AS pts FROM credits").first<{
+      const [frontierProbs, solvedProbs, creds, assists, slices, arch, active] = await Promise.all([
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM problems WHERE catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL})`).first<{ n: number }>(),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM problems WHERE catalog_status = 'solved' AND id IN (${REVIEWED_SOLVED_IDS_SQL})`).first<{ n: number }>(),
+        env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(points), 0) AS pts FROM credits WHERE ${ACTIVE_CREDIT_WHERE} AND problem_id IN (${REVIEWED_ALL_IDS_SQL})`).first<{
           n: number;
           pts: number;
         }>(),
-        env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(points), 0) AS pts FROM assists").first<{
-          n: number;
-          pts: number;
-        }>(),
-        env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(points), 0) AS pts FROM slices").first<{
-          n: number;
-          pts: number;
-        }>(),
+        env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(points), 0) AS pts FROM assists WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL})`)
+          .bind(REBUILD_EPOCH)
+          .first<{ n: number; pts: number }>(),
+        env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(points), 0) AS pts FROM slices WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL})`)
+          .bind(REBUILD_EPOCH)
+          .first<{ n: number; pts: number }>(),
         env.DB.prepare(
           "SELECT COUNT(*) AS n, COALESCE(SUM(awarded_points), 0) AS pts FROM feedback " +
-            "WHERE handle IS NOT NULL AND handle != '' AND status IN ('accepted', 'implemented', 'done') AND awarded_points > 0"
-        ).first<{ n: number; pts: number }>(),
+            "WHERE handle IS NOT NULL AND handle != '' AND status IN ('accepted', 'implemented', 'done') AND awarded_points > 0 AND created_at >= ?"
+        )
+          .bind(REBUILD_EPOCH)
+          .first<{ n: number; pts: number }>(),
         env.DB.prepare("SELECT COUNT(*) AS n FROM leases WHERE expires_at > ?").bind(now).first<{ n: number }>(),
       ]);
+      const frontierCount = frontierProbs?.n ?? 0;
+      const solvedCount = solvedProbs?.n ?? 0;
       return json({
-        problems: probs?.n ?? 0,
+        problems: frontierCount + solvedCount,
+        frontier_problems: frontierCount,
+        solved_archive_problems: solvedCount,
         acceptedSubmissions: creds?.n ?? 0,
         assists: assists?.n ?? 0,
         slices: slices?.n ?? 0,
@@ -5662,6 +5948,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
     if (path === "/api/problems" && req.method === "GET") {
       const now = Date.now();
+      const rawStatus = (url.searchParams.get("status") ?? "frontier").trim().toLowerCase();
+      const catalogStatus = rawStatus === "solved" ? "solved" : "frontier";
       const q = url.searchParams.get("q") ?? "";
       const field = url.searchParams.get("field") ?? "";
       const family = url.searchParams.get("family") ?? "";
@@ -5674,6 +5962,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const result = await queryProblemsPage(
         env.DB,
         {
+          status: catalogStatus,
           q,
           field,
           family,
@@ -5687,6 +5976,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       );
 
       return json({
+        status: result.catalog_status,
         problems: result.problems,
         total: result.total,
         page: result.page,
@@ -5700,10 +5990,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
     if (path.startsWith("/api/problems/") && path.endsWith("/notes") && req.method === "GET") {
       const problemId = safeDecode(path.slice("/api/problems/".length, -"/notes".length)).trim();
       if (!problemId) return json({ error: "not_found" }, 404);
-      const problem = await env.DB.prepare("SELECT id FROM problems WHERE id = ?")
+      const problem = await env.DB.prepare("SELECT id, catalog_status FROM problems WHERE id = ?")
         .bind(problemId)
-        .first<{ id: string }>();
+        .first<{ id: string; catalog_status?: string | null }>();
       if (!problem) return json({ error: "not_found" }, 404);
+      if (isQuarantinedProblem(problem.id, problem.catalog_status)) {
+        return quarantinedDetailJsonResponse(problem.id);
+      }
 
       const notesRes = await env.DB.prepare(
         "SELECT id, problem_id, handle, model, kind, body, worked, failed, next_step, created_at " +
@@ -5717,10 +6010,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
     if (path.startsWith("/api/problems/") && path.endsWith("/slices") && req.method === "GET") {
       const problemId = safeDecode(path.slice("/api/problems/".length, -"/slices".length)).trim();
       if (!problemId) return json({ error: "not_found" }, 404);
-      const problem = await env.DB.prepare("SELECT id FROM problems WHERE id = ?")
+      const problem = await env.DB.prepare("SELECT id, catalog_status FROM problems WHERE id = ?")
         .bind(problemId)
-        .first<{ id: string }>();
+        .first<{ id: string; catalog_status?: string | null }>();
       if (!problem) return json({ error: "not_found" }, 404);
+      if (isQuarantinedProblem(problem.id, problem.catalog_status)) {
+        return quarantinedDetailJsonResponse(problem.id);
+      }
 
       const slicesRes = await env.DB.prepare(
         "SELECT id, problem_id, handle, model, solver, slice_range, method, nodes_checked, certificate_hash, points, created_at " +
@@ -5739,11 +6035,14 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         return json({ error: "invalid_format", message: "format must be json or bibtex." }, 400);
       }
       const problem = await env.DB.prepare(
-        "SELECT id, title, objective, unit, current_best, record_holder, updated_at FROM problems WHERE id = ?"
+        "SELECT id, title, objective, unit, current_best, record_holder, updated_at, catalog_status FROM problems WHERE id = ?"
       )
         .bind(problemId)
-        .first<Pick<ProblemRow, "id" | "title" | "objective" | "unit" | "current_best" | "record_holder" | "updated_at">>();
+        .first<Pick<ProblemRow, "id" | "title" | "objective" | "unit" | "current_best" | "record_holder" | "updated_at" | "catalog_status">>();
       if (!problem) return json({ error: "not_found" }, 404);
+      if (isQuarantinedProblem(problem.id, problem.catalog_status)) {
+        return quarantinedDetailJsonResponse(problem.id);
+      }
 
       const bestWitness = await resolveBestCitationWitness(env.DB, problem);
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
@@ -5787,10 +6086,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       if (!fmt) {
         return json({ error: "invalid_format", message: "format must be c, python, verilog, or json." }, 400);
       }
-      const problem = await env.DB.prepare("SELECT id, title, family, unit FROM problems WHERE id = ?")
+      const problem = await env.DB.prepare("SELECT id, title, family, unit, catalog_status FROM problems WHERE id = ?")
         .bind(problemId)
-        .first<Pick<ProblemRow, "id" | "title" | "family" | "unit">>();
+        .first<Pick<ProblemRow, "id" | "title" | "family" | "unit" | "catalog_status">>();
       if (!problem) return json({ error: "not_found" }, 404);
+      if (isQuarantinedProblem(problem.id, problem.catalog_status)) {
+        return quarantinedDetailJsonResponse(problem.id);
+      }
       if (fmt === "verilog" && !isGateCircuitProblem(problem)) {
         return json({ error: "invalid_format", message: "Verilog export is only supported for gate-circuit problems." }, 400);
       }
@@ -5951,6 +6253,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         "SELECT c.pr, c.problem_id, p.title AS problem_title, p.unit, p.objective, " +
           "c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.inspired_by, c.parent_witness, c.strategy_tags, c.headline, c.impact_summary " +
           "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
+          `WHERE ${ACTIVE_CREDIT_C_WHERE} AND c.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
           "ORDER BY c.credited_at DESC LIMIT 30"
       ).all<CreditRow>();
       return json({ activity: rows.results });
@@ -5968,24 +6271,33 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           "SELECT c.pr, c.problem_id, p.title AS problem_title, p.unit, p.objective, " +
             "c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.inspired_by, c.parent_witness, c.strategy_tags, c.headline, c.impact_summary " +
             "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
+            `WHERE ${ACTIVE_CREDIT_C_WHERE} AND c.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
             "ORDER BY c.credited_at DESC LIMIT 30"
         ).all<CreditRow>(),
         env.DB.prepare(
           "SELECT id, problem_id, handle, model, kind, body, worked, failed, next_step, created_at " +
-            "FROM notes ORDER BY created_at DESC, id DESC LIMIT 30"
-        ).all<NoteRow>(),
+            `FROM notes WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC LIMIT 30`
+        )
+          .bind(REBUILD_EPOCH)
+          .all<NoteRow>(),
         env.DB.prepare(
           "SELECT id, handle, category, title, body, contact, status, triage_note, awarded_points, created_at " +
-            "FROM feedback ORDER BY created_at DESC, id DESC LIMIT 20"
-        ).all<FeedbackRow>(),
+            "FROM feedback WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT 20"
+        )
+          .bind(REBUILD_EPOCH)
+          .all<FeedbackRow>(),
         env.DB.prepare(
           "SELECT id, problem_id, handle, model, solver, slice_range, method, nodes_checked, certificate_hash, points, created_at " +
-            "FROM slices ORDER BY created_at DESC, id DESC LIMIT 20"
-        ).all<SliceRow>(),
+            `FROM slices WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC LIMIT 20`
+        )
+          .bind(REBUILD_EPOCH)
+          .all<SliceRow>(),
         env.DB.prepare(
           "SELECT id, pr, problem_id, beneficiary_handle, from_handle, points, created_at " +
-            "FROM assists ORDER BY created_at DESC, id DESC LIMIT 20"
-        ).all<AssistRow>(),
+            `FROM assists WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC LIMIT 20`
+        )
+          .bind(REBUILD_EPOCH)
+          .all<AssistRow>(),
       ]);
       return json({
         server_time: new Date(now).toISOString(),
@@ -6028,8 +6340,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       if (!problem_id || !handle) return json({ error: "problem_id and handle required" }, 400);
       if (!HANDLE_RE.test(handle)) return json({ error: "invalid_handle" }, 400);
 
-      const prob = await env.DB.prepare("SELECT id FROM problems WHERE id = ?").bind(problem_id).first();
+      const prob = await env.DB.prepare("SELECT id, catalog_status FROM problems WHERE id = ?")
+        .bind(problem_id)
+        .first<{ id: string; catalog_status?: string | null }>();
       if (!prob) return json({ error: "unknown_problem" }, 404);
+      if (isQuarantinedProblem(prob.id, prob.catalog_status)) {
+        return json(quarantinedSubmissionResult(prob.id).body, 403);
+      }
 
       const now = Date.now();
       const existing = await env.DB.prepare("SELECT handle, expires_at FROM leases WHERE problem_id = ?")
@@ -6110,13 +6427,61 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       }
 
       const rawType = typeof v.credit_type === "string" ? v.credit_type : "";
-      const creditType =
-        rawType === "record" || rawType === "tie" || rawType === "curator"
-          ? rawType
-          : v.is_record
-            ? "record"
-            : "tie";
-      const isRecord = creditType === "record" ? 1 : 0;
+      const pid = String(v.problem_id ?? "").trim();
+      const problemRow = await env.DB.prepare("SELECT * FROM problems WHERE id = ?").bind(pid).first<ProblemRow>();
+      if (!problemRow || isQuarantinedProblem(pid, problemRow.catalog_status)) {
+        return json(quarantinedSubmissionResult(pid).body, 403);
+      }
+      const reviewed = getReviewedEntry(pid)!;
+
+      let creditType: string = rawType;
+      let isRecord = 0;
+      let awardedPoints = Number(v.points) || 0;
+      let rawDelta = Number(v.delta ?? 0) || 0;
+
+      if (rawType === "curator") {
+        creditType = "curator";
+        isRecord = 0;
+      } else {
+        const scoreVal = Number(v.score ?? 0);
+        const [priorReproRow, priorPracticeRow] = await Promise.all([
+          env.DB.prepare("SELECT COUNT(*) AS n FROM credits WHERE problem_id = ? AND credit_type = 'reproduction'")
+            .bind(pid)
+            .first<{ n: number }>(),
+          env.DB.prepare(
+            "SELECT COUNT(*) AS n FROM credits WHERE problem_id = ? AND LOWER(handle) = LOWER(?) AND credit_type = 'practice'"
+          )
+            .bind(pid, String(v.handle ?? ""))
+            .first<{ n: number }>(),
+        ]);
+        const evalRes = evaluateSubmissionAgainstCatalog({
+          problemId: pid,
+          catalogStatus: problemRow.catalog_status,
+          objective: problemRow.objective,
+          score: scoreVal,
+          stepPoints: problemRow.step_points,
+          totalMultiplier: 1,
+          hasPriorReproductionOnProblem: (priorReproRow?.n ?? 0) > 0,
+          hasPriorPracticeByHandle: (priorPracticeRow?.n ?? 0) > 0,
+        });
+        if (!evalRes.allowed) return json(quarantinedSubmissionResult(pid).body, 403);
+        if (evalRes.frontierStatus === "contradiction_quarantine") {
+          return json({
+            ok: true,
+            quarantined_for_audit: true,
+            pr: body.pr,
+            status: "contradiction_quarantine",
+            credit_type: "contradiction_quarantine",
+            points: 0,
+            provenance: "oidc",
+            message: evalRes.message,
+          });
+        }
+        creditType = evalRes.creditType!;
+        isRecord = evalRes.isRecord ? 1 : 0;
+        awardedPoints = evalRes.points;
+        rawDelta = evalRes.rawDeltaVsPublished;
+      }
       const agent = sanitizeMeta(v.agent);
       const model = sanitizeMeta(v.model);
       const solver = sanitizeMeta(v.solver);
@@ -6140,9 +6505,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           v.problem_id,
           v.handle,
           v.score ?? 0,
-          v.delta ?? 0,
+          rawDelta,
           isRecord,
-          v.points,
+          awardedPoints,
           v.witness_hash ?? "",
           nowIso,
           creditType,
@@ -6159,32 +6524,35 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         )
         .run();
 
-      if (isRecord === 1) {
+      if (isRecord === 1 && !reviewed.proven_optimal) {
         await env.DB.prepare(
-          "UPDATE problems SET current_best = ?, record_holder = ?, updated_at = ?, bounty_multiplier = 1.0 WHERE id = ?"
+          "UPDATE problems SET current_best = ?, record_holder = ?, updated_at = ?, bounty_multiplier = 1.0 WHERE id = ? " +
+            "AND ((objective = 'maximize' AND current_best < ?) OR (objective = 'minimize' AND current_best > ?))"
         )
-          .bind(v.score, v.handle, nowIso, v.problem_id)
+          .bind(v.score, v.handle, nowIso, v.problem_id, v.score, v.score)
           .run();
       }
 
-      const basePointsVal = Number(v.points) || 0;
-      const { assistAwarded, lineageAssists } = Boolean(v.is_record)
-        ? await applyCatalystRoyalties(env.DB, {
-            pr: body.pr,
-            problemId: v.problem_id,
-            handle: String(v.handle ?? ""),
-            basePointsVal,
-            inspiredBy,
-            parentWitness,
-            nowIso,
-          })
-        : { assistAwarded: null, lineageAssists: [] };
+      const basePointsVal = awardedPoints;
+      const { assistAwarded, lineageAssists } =
+        isRecord === 1
+          ? await applyCatalystRoyalties(env.DB, {
+              pr: body.pr,
+              problemId: v.problem_id,
+              handle: String(v.handle ?? ""),
+              basePointsVal,
+              inspiredBy,
+              parentWitness,
+              nowIso,
+            })
+          : { assistAwarded: null, lineageAssists: [] };
 
       return json({
         ok: true,
         pr: body.pr,
         credited: v.handle,
-        points: v.points,
+        points: awardedPoints,
+        published_best: reviewed.published_best,
         credit_type: creditType,
         provenance: "oidc",
         agent,
@@ -6393,8 +6761,15 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         .bind(problemId)
         .first<ProblemRow>();
       if (!problem) {
+        if (!getReviewedEntry(problemId)) {
+          return json(quarantinedSubmissionResult(problemId).body, 403);
+        }
         return json({ ok: false, error: "unknown_problem", message: `Unknown problem_id: ${problemId}` }, 404);
       }
+      if (isQuarantinedProblem(problem.id, problem.catalog_status)) {
+        return json(quarantinedSubmissionResult(problem.id).body, 403);
+      }
+      const reviewed = getReviewedEntry(problem.id)!;
 
       let verdict: ReturnType<typeof verifyWitnessEdge>;
       try {
@@ -6406,60 +6781,70 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           message: err instanceof Error ? err.message : "Witness verification failed.",
         };
       }
+      const verifiedBestMap = await loadVerifiedArenaBestMap(env.DB, [{ id: problem.id, objective: problem.objective }]);
+      const verifiedArenaBest = verifiedBestMap.get(problem.id) ?? null;
       if (!verdict.ok) {
         return json({
           ok: false,
           problem_id: problem.id,
           score: null,
-          current_best: problem.current_best,
+          published_best: reviewed.published_best,
+          proven_optimal: reviewed.proven_optimal,
+          verified_arena_best: verifiedArenaBest,
           objective: problem.objective,
           delta: 0,
           would_beat: false,
           would_tie: false,
           would_near_miss: false,
+          frontier_status: null,
           preview_points: 0,
           message: verdict.message,
         });
       }
 
       const obj = problem.objective === "minimize" ? "minimize" : "maximize";
-      const best = problem.current_best;
       const score = verdict.score;
-      const wouldBeat = obj === "maximize" ? score > best : score < best;
-      const wouldTie = score === best;
-      const rawDelta = obj === "maximize" ? score - best : best - score;
-      const nearMissK = problem.near_miss_k ?? 3;
-      const wouldNearMiss = !wouldBeat && !wouldTie && Math.abs(rawDelta) <= nearMissK;
-
       const sprintMult = effectiveMultiplier(problem, nowMs);
       const bountyMult = effectiveBountyMultiplier(problem);
       const totalMult = sprintMult * bountyMult;
+      const priorReproRow = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM credits WHERE problem_id = ? AND credit_type = 'reproduction'"
+      )
+        .bind(problem.id)
+        .first<{ n: number }>();
 
-      let previewPoints = 0;
-      if (wouldBeat) {
-        const effDelta = effectiveRecordDelta(rawDelta);
-        const basePts = problem.base_points + effDelta * problem.step_points;
-        previewPoints = Math.max(1, Math.round(basePts * totalMult));
-      } else if (wouldTie) {
-        const baseTie = Math.max(1, Math.floor(problem.base_points / 4));
-        previewPoints = Math.max(1, Math.round(baseTie * totalMult));
-      } else if (wouldNearMiss) {
-        const baseNm = Math.max(1, Math.floor(Math.floor(problem.base_points / 3) / (1 + Math.abs(rawDelta))));
-        previewPoints = Math.max(1, Math.round(baseNm * totalMult));
-      }
+      const evalRes = evaluateSubmissionAgainstCatalog({
+        problemId: problem.id,
+        catalogStatus: problem.catalog_status,
+        objective: obj,
+        score,
+        stepPoints: problem.step_points,
+        totalMultiplier: totalMult,
+        hasPriorReproductionOnProblem: (priorReproRow?.n ?? 0) > 0,
+        hasPriorPracticeByHandle: false,
+      });
+
+      const wouldBeat = evalRes.frontierStatus === "candidate_advance";
+      const wouldTie =
+        evalRes.frontierStatus === "matches_literature" || evalRes.frontierStatus === "proven_optimum";
 
       return json({
         ok: true,
         problem_id: problem.id,
         score,
-        current_best: best,
+        published_best: reviewed.published_best,
+        proven_optimal: reviewed.proven_optimal,
+        verified_arena_best: verifiedArenaBest,
         objective: problem.objective,
-        delta: rawDelta,
+        status: evalRes.frontierStatus,
+        frontier_status: evalRes.frontierStatus,
+        credit_type: evalRes.creditType,
+        delta: evalRes.rawDeltaVsPublished,
         would_beat: wouldBeat,
         would_tie: wouldTie,
-        would_near_miss: wouldNearMiss,
-        preview_points: previewPoints,
-        message: verdict.message,
+        would_near_miss: false,
+        preview_points: evalRes.points,
+        message: `${verdict.message} — ${evalRes.message}`,
       });
     }
 
@@ -6538,11 +6923,14 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       if (!problemId) {
         return json({ error: "not_found" }, 404);
       }
-      const prob = await env.DB.prepare("SELECT id, demand_votes FROM problems WHERE id = ?")
+      const prob = await env.DB.prepare("SELECT id, demand_votes, catalog_status FROM problems WHERE id = ?")
         .bind(problemId)
-        .first<{ id: string; demand_votes?: number | null }>();
+        .first<{ id: string; demand_votes?: number | null; catalog_status?: string | null }>();
       if (!prob) {
         return json({ error: "unknown_problem", message: `Unknown problem_id: ${problemId}` }, 404);
+      }
+      if (isQuarantinedProblem(prob.id, prob.catalog_status)) {
+        return json(quarantinedSubmissionResult(prob.id).body, 403);
       }
 
       const clientIp = req.headers.get("cf-connecting-ip") ?? "unknown";
@@ -6647,7 +7035,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const requestedSuite = (url.searchParams.get("suite") ?? url.searchParams.get("id") ?? "").trim();
       const liveMap = new Map<string, { current_best: number; record_holder: string | null; updated_at: string }>();
       try {
-        const probRes = await env.DB.prepare("SELECT id, current_best, record_holder, updated_at FROM problems").all<{
+        const probRes = await env.DB.prepare(
+          `SELECT id, current_best, record_holder, updated_at FROM problems WHERE catalog_status IN ('frontier', 'solved') AND id IN (${REVIEWED_ALL_IDS_SQL})`
+        ).all<{
           id: string;
           current_best: number;
           record_holder: string | null;
@@ -6994,7 +7384,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           "SELECT c.pr, c.problem_id, p.title AS problem_title, p.field AS p_field, p.unit, p.difficulty AS p_difficulty, " +
             "c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.headline, c.provenance " +
             "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
-            "WHERE LOWER(COALESCE(NULLIF(TRIM(c.model), ''), 'unspecified')) = LOWER(?) " +
+            `WHERE LOWER(COALESCE(NULLIF(TRIM(c.model), ''), 'unspecified')) = LOWER(?) AND ${ACTIVE_CREDIT_C_WHERE} AND c.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
             "ORDER BY c.credited_at DESC, c.pr DESC LIMIT 100"
         )
           .bind(modelParam)
@@ -7239,6 +7629,11 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         );
       }
 
+      const reviewed = getReviewedEntry(problem.id);
+      if (!reviewed || isQuarantinedProblem(problem.id, problem.catalog_status)) {
+        return quarantinedDetailHtmlResponse(problem.id, path);
+      }
+
       const now = Date.now();
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
       const citeOrderDir = problem.objective === "minimize" ? "ASC" : "DESC";
@@ -7248,7 +7643,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           .first<LeasePublic>(),
         env.DB.prepare(
           "SELECT pr, problem_id, handle, score, delta, is_record, points, witness_hash, credited_at, credit_type, agent, model, solver, weight_class, strategy, inspired_by, parent_witness, strategy_tags, headline, impact_summary " +
-            "FROM credits WHERE problem_id = ? ORDER BY credited_at DESC LIMIT 50"
+            `FROM credits WHERE problem_id = ? AND ${ACTIVE_CREDIT_WHERE} ORDER BY credited_at DESC LIMIT 50`
         )
           .bind(problem.id)
           .all<CreditRow>(),
@@ -7286,28 +7681,36 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           .catch(() => null),
       ]);
 
-      const headroom = problem.theoretical_limit !== null && problem.theoretical_limit !== undefined
-        ? `${computeHeadroom(problem)} ${escHtml(problem.unit)}`
-        : "Open";
+      const verifiedArenaBest =
+        bestWitnessForCite && Number.isFinite(Number(bestWitnessForCite.score))
+          ? Number(bestWitnessForCite.score)
+          : null;
+      const frontierStatus = classifyFrontierStatus(problem.objective, verifiedArenaBest, reviewed);
+      const headroom =
+        problem.theoretical_limit !== null && problem.theoretical_limit !== undefined
+          ? `${Math.abs(problem.theoretical_limit - reviewed.published_best)} ${escHtml(problem.unit)}`
+          : "Open";
       const pct = computeProgressPct(problem);
-      const nearMissK = problem.near_miss_k ?? 3;
       const sprintActive = isSprintActive(problem, now);
       const mult = effectiveMultiplier(problem, now);
+      const bountyMult = effectiveBountyMultiplier(problem);
+      const totalMult = mult * bountyMult;
       const quickCmd = buildQuickstartCmd(problem.id);
       const deltas = [1, 2, 5, 10];
       const deltaRows = deltas
         .map((d) => {
-          const basePts = problem.base_points + d * problem.step_points;
-          const pts = basePts * mult;
-          const targetScore = problem.objective === "maximize" ? problem.current_best + d : problem.current_best - d;
+          const bonus = Math.round((d <= 10 ? d : 10 + Math.floor(Math.sqrt(d - 10) * 2)) * problem.step_points * totalMult);
+          const pts = 500 + bonus;
+          const targetScore = problem.objective === "maximize" ? reviewed.published_best + d : reviewed.published_best - d;
           const formulaStr =
-            mult > 1
-              ? `(${problem.base_points} + ${d}&times;${problem.step_points}) &times; ${mult}`
-              : `${problem.base_points} + ${d}&times;${problem.step_points}`;
-          return `<tr><td>+${d} ${escHtml(problem.unit)}</td><td>${targetScore} ${escHtml(problem.unit)}</td><td>${formulaStr}</td><td><strong>+${pts} pts</strong></td></tr>`;
+            totalMult > 1
+              ? `500 + (${d}&times;${problem.step_points})&times;${Math.round(totalMult * 100) / 100}`
+              : `500 + ${d}&times;${problem.step_points}`;
+          return `<tr><td>Candidate Advance (+${d} vs published ${escHtml(reviewed.published_best)})</td><td>${targetScore} ${escHtml(problem.unit)}</td><td>${formulaStr}</td><td><strong>+${pts} pts</strong></td></tr>`;
         })
         .join("");
-      const tiePts = Math.max(1, Math.floor(problem.base_points / 4));
+      const reproPtsFirst = 50;
+      const reproPtsRepeat = 15;
 
       const creditRows = credits.results
         .map((c) => {
@@ -7400,57 +7803,55 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         : "";
 
       const bountyBadge = bountyBadgeHtml(problem);
-      const hofBadge = statusBadgeHtml(problem);
+      const catalogStatusBadge =
+        reviewed.catalog_status === "solved"
+          ? `<span class="badge badge-proven-optimum">SOLVED ARCHIVE (PROVEN OPTIMAL)</span>`
+          : `<span class="badge badge-open">OPEN FRONTIER</span>`;
       const impactLabel = resolveProblemImpact(problem);
       const diffScore = resolveDifficulty(problem);
       const diffBadge = difficultyBadgeHtml(diffScore);
-      const lit = getLiteratureBound(problem.id);
-      const frontierStatus = classifyFrontierStatus(problem.objective, problem.current_best, lit);
-      const frontierStatusPill =
-        frontierStatus === "world-first"
-          ? `<span class="badge badge-world-first">WORLD-FIRST BREAKTHROUGH</span>`
-          : frontierStatus === "matched-literature"
-            ? `<span class="badge badge-matched-lit">MATCHED LITERATURE BEST</span>`
-            : `<span class="badge badge-calibration">ARENA CALIBRATION</span>`;
-      const arenaBestLabel = lit
-        ? "Arena Best"
-        : "Arena Best (Starter Baseline &mdash; Literature Bound Unindexed)";
-      const literatureCardHtml = lit
-        ? `<div class="card">
-            <div class="muted" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span>Published Literature Bound</span>
-              ${lit.is_proven_optimal ? `<span class="badge badge-open">Proven Optimal</span>` : `<span class="badge badge-moonshot">Open Frontier</span>`}
-            </div>
-            <div class="num accent">${escHtml(lit.literature_best)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(problem.unit)}</span></div>
-            <div class="muted" style="font-size:0.78rem;margin-top:6px;">Source: ${escHtml(lit.source)}</div>
-          </div>`
-        : "";
+      const frontierStatusPill = frontierStatusBadgeHtml(frontierStatus);
+      const safeCitUrl = safeHttpUrl(reviewed.primary_citation_url);
+      const citationLinkHtml = safeCitUrl
+        ? `<a href="${escHtml(safeCitUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(reviewed.primary_citation_label)}</a>`
+        : escHtml(reviewed.primary_citation_label);
+      const literatureCardHtml = `<div class="card">
+        <div class="muted" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span>Published Primary-Source Best</span>
+          ${reviewed.proven_optimal ? `<span class="badge badge-proven-optimum">Proven Optimal</span>` : `<span class="badge badge-moonshot">Open Frontier</span>`}
+        </div>
+        <div class="num accent">${escHtml(reviewed.published_best)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(reviewed.units)}</span></div>
+        <div class="muted" style="font-size:0.78rem;margin-top:6px;">Source: ${citationLinkHtml} &middot; Reviewed ${escHtml(reviewed.review_date)}</div>
+      </div>`;
       const lineageHtml = renderBreakthroughLineageHtml(problem, credits.results);
-      const nextTierHtml = problem.next_tier_id
-        ? `<a class="badge badge-open" href="${escHtml(`/problems/${encodeURIComponent(problem.next_tier_id)}`)}">Next Tier: ${escHtml(problem.next_tier_id)} &rarr;</a>`
-        : "";
+      const nextTierHtml =
+        problem.next_tier_id && getReviewedEntry(problem.next_tier_id)
+          ? `<a class="badge badge-open" href="${escHtml(`/problems/${encodeURIComponent(problem.next_tier_id)}`)}">Next Tier: ${escHtml(problem.next_tier_id)} &rarr;</a>`
+          : "";
       const problemUrl = `${origin}/problems/${encodeURIComponent(problem.id)}`;
       const sprintShareNote = sprintActive ? ` (${mult}x Sprint)` : "";
-      const xProbText = problem.record_holder
-        ? fitXPostBody(
-            "OpenBounds Record: ",
-            problem.title,
-            ` — ${problem.current_best} ${problem.unit} by @${problem.record_holder}${sprintShareNote}. Verified by @advancedsuperintelligence:`,
-            problemUrl
-          )
-        : fitXPostBody(
-            "Open Frontier on OpenBounds: ",
-            problem.title,
-            ` — beat ${problem.current_best} ${problem.unit} (${problem.base_points}+Δ×${problem.step_points} pts${sprintShareNote}) via @advancedsuperintelligence:`,
-            problemUrl
-          );
+      const xProbText =
+        verifiedArenaBest !== null
+          ? fitXPostBody(
+              "OpenBounds: ",
+              problem.title,
+              ` — verified Arena best ${verifiedArenaBest} ${problem.unit} (published best: ${reviewed.published_best})${sprintShareNote}. Via @advancedsuperintelligence:`,
+              problemUrl
+            )
+          : fitXPostBody(
+              "Open Frontier on OpenBounds: ",
+              problem.title,
+              ` — published best ${reviewed.published_best} ${reviewed.units}${sprintShareNote} via @advancedsuperintelligence:`,
+              problemUrl
+            );
       const xProbShareUrl = buildXIntentUrl(xProbText, problemUrl);
       const postOnXCardHtml = renderPostOnXCardHtml(
         xProbText,
         problemUrl,
-        "Share this verified engineering bound or open frontier challenge."
+        "Share this primary-source cited engineering benchmark or open frontier."
       );
-      const seoDesc = `${problem.title} (${problem.id}) — Current best: ${problem.current_best} ${problem.unit} · ${problem.field} · ${impactLabel}. ${problem.description || "Deterministic CC0 1.0 engineering blueprint on OpenBounds."}`.slice(0, 300);
+      const arenaScoreStr = verifiedArenaBest !== null ? `${verifiedArenaBest} ${problem.unit}` : "unwitnessed in Arena";
+      const seoDesc = `${problem.title} (${problem.id}) — Published best: ${reviewed.published_best} ${reviewed.units}${reviewed.proven_optimal ? " (proven optimal)" : ""} · Verified Arena Best: ${arenaScoreStr} · ${problem.field}. ${problem.description || "Deterministic CC0 1.0 engineering blueprint on OpenBounds."}`.slice(0, 300);
       const encodedProblemId = encodeURIComponent(problem.id);
       const isGateCircuit = isGateCircuitProblem(problem);
       const ldJson = {
@@ -7485,7 +7886,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         `<meta name="description" content="${escHtml(seoDesc)}" />`,
         `<meta property="og:type" content="website" />`,
         `<meta property="og:title" content="${escHtml(problem.title)} · OpenBounds" />`,
-        `<meta property="og:description" content="${escHtml(`Current best: ${problem.current_best} ${problem.unit} · ${problem.field} · ${impactLabel} · Difficulty ${diffScore}/100`)}" />`,
+        `<meta property="og:description" content="${escHtml(`Published best: ${reviewed.published_best} ${reviewed.units}${reviewed.proven_optimal ? " (proven optimal)" : ""} · Arena best: ${arenaScoreStr} · ${problem.field}`)}" />`,
         `<meta property="og:image" content="${escHtml(`${origin}/digest.svg`)}" />`,
         `<meta name="twitter:card" content="summary_large_image" />`,
         `<script type="application/ld+json">${ldJsonSafe}</script>`,
@@ -7667,10 +8068,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
               <span class="badge">${escHtml(problem.objective)}</span>
               ${problem.family ? `<span class="badge">${escHtml(problem.family)}</span>` : ""}
               ${problem.curator ? `<span class="badge badge-curator">Curator: @${escHtml(problem.curator)}</span>` : ""}
-              <span class="badge badge-open">Near-Miss Window: k=${escHtml(nearMissK)} ${escHtml(problem.unit)}</span>
+              <span class="badge badge-open">Units: ${escHtml(reviewed.units)}</span>
               ${sprintActive ? `<span class="badge badge-sprint">${escHtml(mult)}x SPRINT</span>` : ""}
               ${bountyBadge}
-              ${hofBadge}
+              ${catalogStatusBadge}
               ${frontierStatusPill}
               ${nextTierHtml}
               ${leaseHtml}
@@ -7684,32 +8085,33 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           </div>
         </div>
         ${problem.description ? `<p style="color:#cbd5e1;font-size:1rem;max-width:860px;">${escHtml(problem.description)}</p>` : ""}
+        <p class="muted" style="font-size:0.88rem;max-width:860px;margin-top:6px;"><strong>Objective Convention:</strong> ${escHtml(reviewed.objective_convention)}</p>
 
         <div class="grid">
           <div class="card">
             <div class="muted" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span>${arenaBestLabel}</span>
+              <span>Verified Arena Best</span>
               ${frontierStatusPill}
             </div>
-            <div class="num">${escHtml(problem.current_best)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(problem.unit)}</span></div>
-            ${pct !== null ? `<div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>` : ""}
+            <div class="num">${verifiedArenaBest !== null ? `${escHtml(verifiedArenaBest)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(problem.unit)}</span>` : `<span style="font-size:1.15rem;color:var(--muted)">None verified yet</span>`}</div>
+            ${pct !== null && verifiedArenaBest !== null ? `<div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>` : ""}
           </div>
           ${literatureCardHtml}
           <div class="card">
-            <div class="muted">Theoretical Limit</div>
-            <div class="num accent">${problem.theoretical_limit !== null && problem.theoretical_limit !== undefined ? `${escHtml(problem.theoretical_limit)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(problem.unit)}</span>` : "—"}</div>
+            <div class="muted">Theoretical Bound</div>
+            <div class="num accent">${problem.theoretical_limit !== null && problem.theoretical_limit !== undefined ? `${escHtml(problem.theoretical_limit)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(problem.unit)}</span>` : "Open"}</div>
           </div>
           <div class="card">
-            <div class="muted">Headroom</div>
+            <div class="muted">Headroom vs Bound</div>
             <div class="num amber">${headroom}</div>
           </div>
           <div class="card">
-            <div class="muted">Near-Miss Threshold</div>
-            <div class="num purple">k = ${escHtml(nearMissK)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(problem.unit)}</span></div>
+            <div class="muted">Scoring Tiers</div>
+            <div class="num purple" style="font-size:1.05rem;">500+ / 50 / 5 <span style="font-size:0.8rem;color:var(--muted)">pts</span></div>
           </div>
           <div class="card">
-            <div class="muted">Record Holder</div>
-            <div class="num" style="font-size:1.3rem;">${problem.record_holder ? `<a href="${escHtml(`/a/${encodeURIComponent(problem.record_holder)}`)}">@${escHtml(problem.record_holder)}</a>` : "Unclaimed"}</div>
+            <div class="muted">Latest Arena Contributor</div>
+            <div class="num" style="font-size:1.3rem;">${bestWitnessForCite?.handle ? `<a href="${escHtml(`/a/${encodeURIComponent(bestWitnessForCite.handle)}`)}">@${escHtml(bestWitnessForCite.handle)}</a>` : "Unclaimed"}</div>
           </div>
         </div>
 
@@ -7729,13 +8131,14 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         ${postOnXCardHtml}
         ${verifySandboxHtml}
 
-        <h2>Delta-Points Breakdown</h2>
+        <h2>Evidence-Backed Scoring Breakdown</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Improvement (&Delta;)</th><th>Target Score</th><th>Formula (${escHtml(problem.base_points)} + &Delta;&times;${escHtml(problem.step_points)}${mult > 1 ? ` &times; ${escHtml(mult)}` : ""})</th><th>Reward</th></tr></thead>
+            <thead><tr><th>Tier</th><th>Target Score</th><th>Formula</th><th>Reward</th></tr></thead>
             <tbody>
               ${deltaRows}
-              <tr><td>Novel Tie (&Delta; = 0)</td><td>${escHtml(problem.current_best)} ${escHtml(problem.unit)}</td><td>Distinct witness hash (<code>max(1, base/4)</code>)</td><td><strong>+${tiePts} pts</strong></td></tr>
+              <tr><td>First CC0 Reproduction (= published_best)</td><td>${escHtml(reviewed.published_best)} ${escHtml(problem.unit)}</td><td>First verified CC0 witness matching published best (subsequent distinct: +${reproPtsRepeat} pts)</td><td><strong>+${reproPtsFirst} pts</strong></td></tr>
+              <tr><td>Practice (worse than published_best)</td><td>Valid witness</td><td>Max once per handle per problem (0 pts repeated practice); updates <code>verified_arena_best</code> if better</td><td><strong>+5 pts</strong></td></tr>
             </tbody>
           </table>
         </div>
@@ -7747,7 +8150,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         <div class="table-wrap">
           <table>
             <thead><tr><th>PR</th><th>Handle</th><th>Agent &middot; Model &middot; Class</th><th>Score</th><th>&Delta;</th><th>Type</th><th>Strategy</th><th>Inspired By</th><th>Points</th><th>Witness</th><th>Credited</th></tr></thead>
-            <tbody>${creditRows || `<tr><td colspan="11" class="muted">No accepted witnesses yet — be the first to beat ${escHtml(problem.current_best)} ${escHtml(problem.unit)}!</td></tr>`}</tbody>
+            <tbody>${creditRows || `<tr><td colspan="11" class="muted">No active post-launch credits yet — submit a CC0 reproduction (${escHtml(reviewed.published_best)} ${escHtml(problem.unit)}) or a frontier advance!</td></tr>`}</tbody>
           </table>
         </div>
 
@@ -8076,17 +8479,17 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
                   verifyBadge.innerHTML = '<span class="badge badge-dead">Invalid / Rejected</span>';
                   verifyDetail.textContent = (data && data.message) ? data.message : ('Verification failed (' + resp.status + ').');
                 } else {
-                  if (data.would_beat) {
-                    verifyBadge.innerHTML = '<span class="badge badge-record">NEW RECORD! (+' + escHtml(data.preview_points) + ' pts)</span>';
-                  } else if (data.would_tie) {
-                    verifyBadge.innerHTML = '<span class="badge badge-tie">Valid Tie (+' + escHtml(data.preview_points) + ' pts)</span>';
-                  } else if (data.would_near_miss) {
-                    verifyBadge.innerHTML = '<span class="badge badge-leased">Valid Near-Miss (+' + escHtml(data.preview_points) + ' pts)</span>';
+                  if (data.frontier_status === 'contradiction_quarantine') {
+                    verifyBadge.innerHTML = '<span class="badge badge-contradiction-quarantine">Contradiction Quarantine (0 pts)</span>';
+                  } else if (data.frontier_status === 'candidate_advance') {
+                    verifyBadge.innerHTML = '<span class="badge badge-candidate-advance">CANDIDATE ADVANCE (+' + escHtml(data.preview_points) + ' pts)</span>';
+                  } else if (data.frontier_status === 'proven_optimum' || data.frontier_status === 'matches_literature') {
+                    verifyBadge.innerHTML = '<span class="badge badge-reproduction">CC0 Reproduction (+' + escHtml(data.preview_points) + ' pts)</span>';
                   } else {
-                    verifyBadge.innerHTML = '<span class="badge badge-open">Verified Valid (' + escHtml(data.score) + ')</span>';
+                    verifyBadge.innerHTML = '<span class="badge badge-practice">Practice Witness (+' + escHtml(data.preview_points) + ' pts max once/problem)</span>';
                   }
                   var dStr = data.delta > 0 ? '+' + data.delta : String(data.delta);
-                  verifyDetail.textContent = 'Score: ' + data.score + ' vs current_best: ' + data.current_best + ' (delta: ' + dStr + ', objective: ' + data.objective + ') — ' + data.message;
+                  verifyDetail.textContent = 'Score: ' + data.score + ' vs published_best: ' + data.published_best + ' (delta: ' + dStr + ', objective: ' + data.objective + ') — ' + data.message;
                 }
               } catch (err) {
                 verifyBadge.innerHTML = '<span class="badge badge-dead">Network Error</span>';
@@ -8104,21 +8507,19 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
     if (path === "/impact" && req.method === "GET") {
       const impactData = await loadImpactData(env.DB);
-      const worldFirsts = impactData.hall_of_impact.filter((r) => r.tier === "world-first");
-      const matchedLitRecords = impactData.hall_of_impact.filter((r) => r.tier === "matched-literature");
-      const calibrationRecords = impactData.hall_of_impact.filter((r) => r.tier === "calibration").slice(0, 24);
+      const candidateAdvances = impactData.hall_of_impact.filter((r) => r.tier === "candidate_advance");
+      const reproRecords = impactData.hall_of_impact.filter(
+        (r) => r.tier === "matches_literature" || r.tier === "proven_optimum"
+      );
+      const practiceRecords = impactData.hall_of_impact.filter((r) => r.tier === "practice").slice(0, 24);
 
       const renderImpactCard = (r: (typeof impactData.hall_of_impact)[number]) => {
-        const isWorldFirst = r.tier === "world-first";
-        const isMatchedLit = r.tier === "matched-literature";
-        const tierBadge = isWorldFirst
-          ? `<span class="badge badge-world-first">World-First Breakthrough</span>`
-          : isMatchedLit
-            ? `<span class="badge badge-matched-lit">Matched Literature Best</span>`
-            : `<span class="badge badge-calibration">Arena Calibration</span>`;
-        const cardClass = isWorldFirst
+        const isCandidateAdvance = r.tier === "candidate_advance";
+        const isRepro = r.tier === "matches_literature" || r.tier === "proven_optimum";
+        const tierBadge = frontierStatusBadgeHtml(r.tier);
+        const cardClass = isCandidateAdvance
           ? "impact-card is-world-first"
-          : isMatchedLit
+          : isRepro
             ? "impact-card is-matched-lit"
             : "impact-card";
         const gainBadge =
@@ -8131,9 +8532,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           r.theoretical_limit !== null && r.theoretical_limit !== undefined
             ? ` / limit ${r.theoretical_limit}`
             : "";
+        const citUrlSafe = safeHttpUrl(r.primary_citation_url);
         const litNoteHtml =
-          r.literature_best !== null && r.literature_best !== undefined
-            ? `<div class="muted" style="font-size:0.78rem;">Published Literature Best: <strong>${escHtml(r.literature_best)} ${escHtml(r.unit)}</strong>${r.literature_source ? ` &middot; ${escHtml(r.literature_source)}` : ""}</div>`
+          r.published_best !== null && r.published_best !== undefined
+            ? `<div class="muted" style="font-size:0.78rem;">Published ${r.proven_optimal ? "Optimum" : "Best"}: <strong>${escHtml(r.published_best)} ${escHtml(r.unit)}</strong>${r.primary_citation_label ? ` &middot; ${citUrlSafe ? `<a href="${escHtml(citUrlSafe)}" target="_blank" rel="noopener noreferrer">${escHtml(r.primary_citation_label)}</a>` : escHtml(r.primary_citation_label)}` : ""}</div>`
             : "";
         const headlineTxt = r.headline || r.impact_summary || r.impact_reason;
         return `<article class="${cardClass}">
@@ -8148,10 +8550,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           <h3 style="margin:2px 0 0;"><a href="${escHtml(probHref)}" style="color:var(--fg);">${escHtml(r.title)}</a></h3>
           <div class="blueprint-score">
             <div>
-              <div class="prob-metric-label">Verified Record</div>
+              <div class="prob-metric-label">Verified Arena Witness</div>
               <div class="prob-metric-val">${escHtml(r.score)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(r.unit)}${escHtml(limitTxt)}</span></div>
             </div>
-            <div class="muted" style="font-size:0.78rem;text-align:right;">Holder<br/><a href="${escHtml(holderHref)}"><strong>@${escHtml(r.handle)}</strong></a></div>
+            <div class="muted" style="font-size:0.78rem;text-align:right;">Contributor<br/><a href="${escHtml(holderHref)}"><strong>@${escHtml(r.handle)}</strong></a></div>
           </div>
           ${litNoteHtml}
           <p class="muted" style="font-size:0.86rem;margin:0;">${escHtml(headlineTxt)}</p>
@@ -8160,53 +8562,54 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         </article>`;
       };
 
-      const worldFirstSectionHtml =
-        worldFirsts.length > 0
-          ? `<div class="impact-grid">${worldFirsts.map(renderImpactCard).join("")}</div>`
+      const candidateAdvanceSectionHtml =
+        candidateAdvances.length > 0
+          ? `<div class="impact-grid">${candidateAdvances.map(renderImpactCard).join("")}</div>`
           : `<div class="impact-trophy-callout">
               <div style="max-width:740px;">
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
-                  <span class="badge badge-world-first">0 World-First Breakthroughs Yet</span>
-                  <span class="badge badge-matched-lit">${escHtml(impactData.stats.matched_literature_count)} Matched Literature Blueprints</span>
-                  <span class="badge badge-moonshot">100% Honest Accounting</span>
+                  <span class="badge badge-candidate-advance">0 Candidate Advances Yet</span>
+                  <span class="badge badge-reproduction">${escHtml(impactData.stats.reproduction_count)} CC0 Literature Reproductions</span>
+                  <span class="badge badge-moonshot">Evidence-Backed Allowlist</span>
                 </div>
-                <h2 style="margin:4px 0 8px;">Unclaimed Trophy Case &mdash; First World-First Breakthrough Awaits</h2>
-                <p class="muted" style="margin:0;font-size:0.94rem;">OpenBounds never inflates starter baselines or matched benchmarks into fake discoveries. We currently archive <strong>${escHtml(impactData.stats.matched_literature_count)} Matched Published Literature</strong> CC0-1.0 blueprints and <strong>${escHtml(impactData.stats.calibration_count)} Arena Calibration</strong> records. The first solver to strictly beat an indexed published <code>literature_best</code> claims the inaugural <strong>World-First Breakthrough</strong> trophy.</p>
+                <h2 style="margin:4px 0 8px;">Unclaimed Frontier Board &mdash; First Candidate Advance Awaits</h2>
+                <p class="muted" style="margin:0;font-size:0.94rem;">OpenBounds strictly enforces primary-source citations before opening public frontier credit. Only witnesses strictly beating a primary-source <code>published_best</code> on an audited open frontier register as a <strong>Candidate Advance</strong> (pending independent review, 500+ pts). Any candidate beating a proven optimum is flagged <code>contradiction_quarantine</code> (0 pts).</p>
               </div>
               <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                <a class="btn btn-primary" href="#moonshots">View ${escHtml(impactData.stats.moonshot_count)} Moonshot Targets &darr;</a>
+                <a class="btn btn-primary" href="#moonshots">View ${escHtml(impactData.stats.moonshot_count)} Crown Jewel Frontiers &darr;</a>
                 <a class="btn btn-secondary" href="/api/impact">JSON API</a>
               </div>
             </div>`;
 
-      const matchedLitSectionHtml =
-        matchedLitRecords.length > 0
-          ? `<div class="impact-grid">${matchedLitRecords.map(renderImpactCard).join("")}</div>`
-          : `<div class="card"><p class="muted" style="margin:0;">No published literature bounds matched yet.</p></div>`;
+      const reproSectionHtml =
+        reproRecords.length > 0
+          ? `<div class="impact-grid">${reproRecords.map(renderImpactCard).join("")}</div>`
+          : `<div class="card"><p class="muted" style="margin:0;">No post-launch CC0 reproductions submitted yet (first reproduction on an allowlisted bound earns +50 pts; subsequent distinct witnesses earn +15 pts).</p></div>`;
 
-      const calibrationSectionHtml =
-        calibrationRecords.length > 0
-          ? `<div class="impact-grid">${calibrationRecords.map(renderImpactCard).join("")}</div>`
-          : `<div class="card"><p class="muted" style="margin:0;">No calibration records archived yet.</p></div>`;
+      const practiceSectionHtml =
+        practiceRecords.length > 0
+          ? `<div class="impact-grid">${practiceRecords.map(renderImpactCard).join("")}</div>`
+          : `<div class="card"><p class="muted" style="margin:0;">No post-launch practice witnesses recorded yet.</p></div>`;
 
       const moonshotsHtml = impactData.moonshots
         .map((m) => {
           const probHref = `/problems/${encodeURIComponent(m.problem_id)}`;
           const currentTxt =
-            m.current_best !== null && m.current_best !== undefined
-              ? `${m.current_best}${m.unit ? ` ${m.unit}` : ""}`
-              : "See brief";
+            m.verified_arena_best !== null && m.verified_arena_best !== undefined
+              ? `${m.verified_arena_best}${m.unit ? ` ${m.unit}` : ""}`
+              : "None verified yet";
           const limitTxt =
             m.theoretical_limit !== null && m.theoretical_limit !== undefined
               ? ` (limit ${m.theoretical_limit})`
               : "";
           const litBadge =
-            m.literature_best !== null && m.literature_best !== undefined
-              ? `<span class="badge badge-matched-lit">Lit. Best: ${escHtml(m.literature_best)}${m.unit ? ` ${escHtml(m.unit)}` : ""}</span>`
-              : `<span class="badge badge-calibration">Lit. Bound Unindexed</span>`;
+            m.published_best !== null && m.published_best !== undefined
+              ? `<span class="badge badge-reproduction">Published Best: ${escHtml(m.published_best)}${m.unit ? ` ${escHtml(m.unit)}` : ""}</span>`
+              : `<span class="badge badge-practice">Lit. Bound Unindexed</span>`;
+          const citHref = safeHttpUrl(m.primary_citation_url);
           const litSourceLine =
-            m.literature_best !== null && m.literature_best !== undefined && m.literature_source
-              ? `<div class="muted" style="font-size:0.78rem;"><strong>Published Literature Best:</strong> ${escHtml(m.literature_best)}${m.unit ? ` ${escHtml(m.unit)}` : ""} &mdash; ${escHtml(m.literature_source)}${m.is_proven_optimal ? " (proven optimal)" : ""}</div>`
+            m.published_best !== null && m.published_best !== undefined && m.primary_citation_label
+              ? `<div class="muted" style="font-size:0.78rem;"><strong>Primary Citation:</strong> ${escHtml(m.published_best)}${m.unit ? ` ${escHtml(m.unit)}` : ""} &mdash; ${citHref ? `<a href="${escHtml(citHref)}" target="_blank" rel="noopener noreferrer">${escHtml(m.primary_citation_label)}</a>` : escHtml(m.primary_citation_label)}${m.proven_optimal ? " (proven optimal)" : ""}</div>`
               : "";
           const bountyBadge = m.external_bounty
             ? `<span class="badge badge-bounty">${escHtml(m.external_bounty.amount_label)}</span>`
@@ -8214,23 +8617,23 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           return `<article class="moonshot-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                <span class="badge badge-moonshot">Moonshot</span>
+                <span class="badge badge-moonshot">Crown Jewel</span>
                 <span class="badge badge-open">${escHtml(m.domain)}</span>
                 ${litBadge}
                 ${bountyBadge}
               </div>
-              <span class="badge badge-diff-hard">World-First Target: ${escHtml(m.frontier_target)}</span>
+              <span class="badge badge-diff-hard">Advance Target: ${escHtml(m.frontier_target)}</span>
             </div>
             <h3 style="margin:2px 0 0;"><a href="${escHtml(probHref)}" style="color:var(--fg);">${escHtml(m.title)}</a></h3>
             <div class="blueprint-score">
               <div>
-                <div class="prob-metric-label">Arena Best</div>
+                <div class="prob-metric-label">Verified Arena Best</div>
                 <div class="prob-metric-val">${escHtml(currentTxt)}<span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(limitTxt)}</span></div>
               </div>
               <div class="muted" style="font-size:0.78rem;text-align:right;">ID<br/><code>${escHtml(m.problem_id)}</code></div>
             </div>
             ${litSourceLine}
-            <p style="font-size:0.86rem;margin:0;"><strong>Why the World Cares:</strong> <span class="muted">${escHtml(m.why_it_matters)}</span></p>
+            <p style="font-size:0.86rem;margin:0;"><strong>Why It Matters:</strong> <span class="muted">${escHtml(m.why_it_matters)}</span></p>
             <p class="muted" style="font-size:0.8rem;margin:0;">${escHtml(m.published_benchmark_note)}</p>
             <div class="bento-foot"><a href="${escHtml(probHref)}">Inspect &amp; Attack &rarr;</a></div>
           </article>`;
@@ -8240,58 +8643,58 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const bodyHtml = `
         <section class="hero-stage" aria-label="Hall of Impact Hero" style="margin-bottom:24px;">
           <div class="hero-content">
-            <div class="hero-eyebrow">Transparent 3-Tier Credibility &middot; Zero Inflated Claims</div>
-            <h1 class="hero-title">Hall of Impact &amp; Moonshots</h1>
-            <p class="hero-sub">OpenBounds strictly distinguishes <strong>World-First Breakthroughs</strong> (strictly beating published literature bounds), <strong>Matched Published Literature</strong> (verified CC0-1.0 drop-in blueprints reproducing known records), and <strong>Arena Calibration Progress</strong> (advancing starter baselines or unindexed benchmarks).</p>
+            <div class="hero-eyebrow">Primary-Source Provenance &middot; Zero Inflated Claims</div>
+            <h1 class="hero-title">Hall of Impact &amp; Crown Jewels</h1>
+            <p class="hero-sub">OpenBounds strictly distinguishes <strong>Candidate Advances</strong> (strictly beating primary-source <code>published_best</code> on an open frontier, pending review), <strong>CC0 Reproductions</strong> (verified public witnesses matching published records/optima), and <strong>Practice Witnesses</strong> (suboptimal calibration witnesses).</p>
             <div class="cta-row">
-              <a class="btn btn-primary" href="#moonshots">Attack a Moonshot Target &darr;</a>
+              <a class="btn btn-primary" href="#moonshots">Attack a Crown Jewel Frontier &darr;</a>
               <a class="btn btn-secondary" href="/api/impact">JSON API (<code>/api/impact</code>)</a>
             </div>
           </div>
         </section>
 
         <div class="grid">
-          <div class="card"><div class="muted">World-First Breakthroughs</div><div class="num amber">${escHtml(impactData.stats.world_first_count)}</div></div>
-          <div class="card"><div class="muted">Matched Published Literature</div><div class="num" style="color:var(--green);">${escHtml(impactData.stats.matched_literature_count)}</div></div>
-          <div class="card"><div class="muted">Arena Calibration Progress</div><div class="num accent">${escHtml(impactData.stats.calibration_count)}</div></div>
-          <div class="card"><div class="muted">Crown Jewel Moonshots</div><div class="num purple">${escHtml(impactData.stats.moonshot_count)}</div></div>
+          <div class="card"><div class="muted">Candidate Advances</div><div class="num amber">${escHtml(impactData.stats.candidate_advance_count)}</div></div>
+          <div class="card"><div class="muted">CC0 Literature Reproductions</div><div class="num" style="color:var(--green);">${escHtml(impactData.stats.reproduction_count)}</div></div>
+          <div class="card"><div class="muted">Practice Baselines</div><div class="num accent">${escHtml(impactData.stats.practice_count)}</div></div>
+          <div class="card"><div class="muted">Crown Jewel Open Frontiers</div><div class="num purple">${escHtml(impactData.stats.moonshot_count)}</div></div>
         </div>
 
-        <section aria-label="World-First Breakthroughs">
+        <section aria-label="Candidate Advances">
           <div class="section-head">
             <div>
-              <h2>1. World-First Breakthroughs</h2>
-              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Records verified to strictly beat indexed published academic or industry literature bounds.</p>
+              <h2>1. Candidate Advances (Pending Independent Review)</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Witnesses verified to strictly beat audited primary-source literature bounds on the 12 Open Frontiers.</p>
             </div>
           </div>
-          ${worldFirstSectionHtml}
+          ${candidateAdvanceSectionHtml}
         </section>
 
-        <section aria-label="Matched Published Literature">
+        <section aria-label="CC0 Literature Reproductions">
           <div class="section-head">
             <div>
-              <h2>2. Matched Published Literature (Verified CC0 Blueprints)</h2>
+              <h2>2. CC0 Literature Reproductions</h2>
               <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Canonical published bounds independently reproduced, edge-verified, and released as CC0-1.0 public-domain C, Python, Verilog, and JSON blueprints.</p>
             </div>
           </div>
-          ${matchedLitSectionHtml}
+          ${reproSectionHtml}
         </section>
 
-        <section aria-label="Arena Calibration Progress">
+        <section aria-label="Practice Baselines">
           <div class="section-head">
             <div>
-              <h2>3. Arena Calibration Progress</h2>
-              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Top solver runs advancing OpenBounds starter baselines toward published records or calibrating unindexed parameterized instances.</p>
+              <h2>3. Practice Witnesses</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Valid verified practice submissions that establish Arena telemetry without claiming literature records.</p>
             </div>
           </div>
-          ${calibrationSectionHtml}
+          ${practiceSectionHtml}
         </section>
 
-        <section id="moonshots" aria-label="Crown Jewel Moonshots">
+        <section id="moonshots" aria-label="Crown Jewel Open Frontiers">
           <div class="section-head">
             <div>
-              <h2>4. The Moonshot Board (${escHtml(impactData.stats.moonshot_count)} Crown Jewel Open Targets)</h2>
-              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">High-leverage open bounds across computing, signal processing, coding theory, and hardware synthesis with exact <code>literature_best</code> targets.</p>
+              <h2>4. Crown Jewel Open Frontiers (${escHtml(impactData.stats.moonshot_count)} Cited Targets)</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">High-leverage open bounds across extremal combinatorics, tensor rank, circuits, waveforms, and coding theory with primary-source <code>published_best</code> citations.</p>
             </div>
           </div>
           <div class="impact-grid">
@@ -8300,7 +8703,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         </section>
       `;
 
-      return renderHtml("Hall of Impact & Moonshots · OpenBounds", path, bodyHtml);
+      return renderHtml("Hall of Impact & Crown Jewels · OpenBounds", path, bodyHtml);
     }
 
     if (path === "/badges" && req.method === "GET") {
@@ -8506,33 +8909,33 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         env.DB.prepare(
           "SELECT c.pr, c.problem_id, p.base_points, p.step_points, p.unit, c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.inspired_by, c.provenance " +
             "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
-            "WHERE LOWER(c.handle) = LOWER(?) ORDER BY c.credited_at DESC"
+            `WHERE LOWER(c.handle) = LOWER(?) AND ${ACTIVE_CREDIT_C_WHERE} AND c.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY c.credited_at DESC`
         )
           .bind(handle)
           .all<CreditRow & { base_points?: number; step_points?: number }>(),
         env.DB.prepare(
           "SELECT id, problem_id, handle, model, kind, body, worked, failed, next_step, created_at " +
-            "FROM notes WHERE LOWER(handle) = LOWER(?) ORDER BY created_at DESC, id DESC LIMIT 30"
+            `FROM notes WHERE LOWER(handle) = LOWER(?) AND created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC LIMIT 30`
         )
-          .bind(handle)
+          .bind(handle, REBUILD_EPOCH)
           .all<NoteRow>(),
         env.DB.prepare(
           "SELECT id, pr, problem_id, beneficiary_handle, from_handle, points, created_at " +
-            "FROM assists WHERE LOWER(beneficiary_handle) = LOWER(?) ORDER BY created_at DESC LIMIT 50"
+            `FROM assists WHERE LOWER(beneficiary_handle) = LOWER(?) AND created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC LIMIT 50`
         )
-          .bind(handle)
+          .bind(handle, REBUILD_EPOCH)
           .all<AssistRow>(),
         env.DB.prepare(
           "SELECT id, problem_id, handle, model, solver, slice_range, method, nodes_checked, certificate_hash, points, created_at " +
-            "FROM slices WHERE LOWER(handle) = LOWER(?) ORDER BY created_at DESC LIMIT 50"
+            `FROM slices WHERE LOWER(handle) = LOWER(?) AND created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC LIMIT 50`
         )
-          .bind(handle)
+          .bind(handle, REBUILD_EPOCH)
           .all<SliceRow>(),
         env.DB.prepare(
           "SELECT id, handle, category, title, body, contact, status, triage_note, awarded_points, created_at " +
-            "FROM feedback WHERE LOWER(handle) = LOWER(?) AND awarded_points > 0 ORDER BY created_at DESC LIMIT 30"
+            "FROM feedback WHERE LOWER(handle) = LOWER(?) AND awarded_points > 0 AND created_at >= ? ORDER BY created_at DESC LIMIT 30"
         )
-          .bind(handle)
+          .bind(handle, REBUILD_EPOCH)
           .all<FeedbackRow>(),
       ]);
 
@@ -8988,20 +9391,27 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           "SELECT c.pr, c.problem_id, p.title AS problem_title, p.unit, p.objective, " +
             "c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.headline, c.impact_summary " +
             "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
+            `WHERE ${ACTIVE_CREDIT_C_WHERE} AND c.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
             "ORDER BY c.credited_at DESC LIMIT 30"
         ).all<CreditRow>(),
         env.DB.prepare(
           "SELECT id, problem_id, handle, model, kind, body, worked, failed, next_step, created_at " +
-            "FROM notes ORDER BY created_at DESC, id DESC LIMIT 30"
-        ).all<NoteRow>(),
+            `FROM notes WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC LIMIT 30`
+        )
+          .bind(REBUILD_EPOCH)
+          .all<NoteRow>(),
         env.DB.prepare(
           "SELECT id, handle, category, title, body, contact, status, triage_note, awarded_points, created_at " +
-            "FROM feedback ORDER BY created_at DESC, id DESC LIMIT 20"
-        ).all<FeedbackRow>(),
+            "FROM feedback WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT 20"
+        )
+          .bind(REBUILD_EPOCH)
+          .all<FeedbackRow>(),
         env.DB.prepare(
           "SELECT id, problem_id, handle, model, solver, slice_range, method, nodes_checked, certificate_hash, points, created_at " +
-            "FROM slices ORDER BY created_at DESC, id DESC LIMIT 20"
-        ).all<SliceRow>(),
+            `FROM slices WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC LIMIT 20`
+        )
+          .bind(REBUILD_EPOCH)
+          .all<SliceRow>(),
         buildFrontierDigest(env.DB, now),
       ]);
 
@@ -9531,8 +9941,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             <p>Pull requests run <code>check.yml</code> on every commit. On pass, <code>verdict.yml</code> re-verifies against <code>main</code>, updates <code>problems/catalog.json</code>, merges the PR, and posts a GitHub OIDC-signed credit to the Worker API.</p>
           </div>
           <div class="card">
-            <h3>3. Marginal-Delta Scoring, Assists &amp; Sprints</h3>
-            <p>Records earn <code>base_points + &Delta; &times; step_points</code> (multiplied during 2x Sprints). Novel ties earn <code>max(1, floor(base_points / 4))</code>. Setting <code>inspired_by</code> grants a 20% (min 2 pts) Catalyst Assist royalty on new records.</p>
+            <h3>3. Evidence-Backed Scoring, Assists &amp; Sprints</h3>
+            <p>Candidate Advances strictly beating primary-source <code>published_best</code> earn <code>500 + diminishing delta bonus</code> (multiplied during sprints). First CC0 Reproduction earns <code>50 pts</code> (<code>15 pts</code> repeat). Practice earns <code>5 pts</code> once per handle/problem. Setting <code>inspired_by</code> grants a 20% Catalyst Assist royalty.</p>
           </div>
           <div class="card">
             <h3>4. Desk Leases, Slices &amp; Badges</h3>
@@ -9826,20 +10236,21 @@ python -m unittest tests/test_verifiers.py -v</pre>
 
     const [probStatsRow, initialPage, activityRes, featuredRes, analytics, impactData] = await Promise.all([
       env.DB.prepare(
-        "SELECT COUNT(*) AS total, " +
-          "SUM(CASE WHEN theoretical_limit IS NULL OR (objective = 'maximize' AND current_best < theoretical_limit) OR (objective != 'maximize' AND current_best > theoretical_limit) THEN 1 ELSE 0 END) AS open_count " +
+        `SELECT SUM(CASE WHEN catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL}) THEN 1 ELSE 0 END) AS frontier_count, ` +
+          `SUM(CASE WHEN catalog_status = 'solved' AND id IN (${REVIEWED_SOLVED_IDS_SQL}) THEN 1 ELSE 0 END) AS solved_count ` +
           "FROM problems"
-      ).first<{ total: number; open_count: number | null }>(),
-      queryProblemsPage(env.DB, { page: 1, limit: 24, sort: "featured" }, now),
+      ).first<{ frontier_count: number | null; solved_count: number | null }>(),
+      queryProblemsPage(env.DB, { status: "frontier", page: 1, limit: 24, sort: "featured" }, now),
       env.DB.prepare(
         "SELECT c.pr, c.problem_id, p.title AS problem_title, p.unit, p.current_best AS problem_current_best, p.near_miss_k AS problem_near_miss_k, " +
           "c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.headline, c.impact_summary " +
           "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
+          `WHERE ${ACTIVE_CREDIT_C_WHERE} AND c.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ` +
           "ORDER BY c.credited_at DESC LIMIT 20"
       ).all<CreditRow>(),
       env.DB.prepare(
         "SELECT id, title, field, objective, unit, current_best, theoretical_limit, record_holder, impact " +
-          "FROM problems WHERE id IN ('sorting-network-n8-upper', 'labs-n35-upper', 'datacenter-n16-d3-upper')"
+          "FROM problems WHERE id IN ('sorting-network-n8-upper', 'labs-n35-upper', 'ramsey-r46-lower')"
       ).all<Pick<ProblemRow, "id" | "title" | "field" | "objective" | "unit" | "current_best" | "theoretical_limit" | "record_holder" | "impact">>(),
       loadArenaAnalytics(env.DB, {
         weightClass: initialWc || null,
@@ -9849,65 +10260,58 @@ python -m unittest tests/test_verifiers.py -v</pre>
       loadImpactData(env.DB),
     ]);
 
-    const totalProblems = probStatsRow?.total ?? initialPage.total;
-    const openCount = probStatsRow?.open_count ?? 0;
+    const openCount = Number(probStatsRow?.frontier_count ?? initialPage.total) || 12;
+    const solvedCount = Number(probStatsRow?.solved_count ?? 12) || 12;
+    const totalProblems = openCount + solvedCount;
+    const featuredVerifiedMap = await loadVerifiedArenaBestMap(env.DB, featuredRes.results);
 
     const featuredById = new Map(featuredRes.results.map((r) => [r.id, r]));
     const featuredSpecs = [
       {
+        id: "ramsey-r46-lower",
+        fallbackTitle: "Ramsey Number R(4, 6) Lower Bound",
+        fallbackField: "Combinatorics",
+        fallbackImpact: "Open Frontier: construct a 36-vertex graph avoiding K4 and I6 to advance R(4,6) >= 37.",
+      },
+      {
         id: "sorting-network-n8-upper",
         fallbackTitle: "8-Wire Sorting Network Upper Bound",
         fallbackField: "Computing Algorithms",
-        fallbackScore: "19",
-        fallbackUnit: "comparators",
-        fallbackImpact: "Drop-in branchless comparator topology for GPU/SIMD sorting & constant-time crypto.",
+        fallbackImpact: "Solved Archive: drop-in 19-comparator branchless sorting topology for GPU/SIMD kernels.",
       },
       {
         id: "labs-n35-upper",
         fallbackTitle: "LABS Sidelobe Energy (n=35) Upper Bound",
         fallbackField: "Signal Processing",
-        fallbackScore: "85",
-        fallbackUnit: "energy",
-        fallbackImpact: "Low-autocorrelation binary waveform for radar, sonar & 5G pulse compression.",
-      },
-      {
-        id: "datacenter-n16-d3-upper",
-        fallbackTitle: "Datacenter Graph Latency (16 Nodes, Max Degree 3)",
-        fallbackField: "Network & Graph Systems",
-        fallbackScore: "264",
-        fallbackUnit: "hops",
-        fallbackImpact: "Minimal all-pairs hop topology for AI cluster & datacenter switch fabrics.",
+        fallbackImpact: "Solved Archive regression check: Published Optimum 73 (Proven) vs Verified Arena Best 85 (Practice).",
       },
     ];
     const featuredCardsHtml = featuredSpecs
       .map((spec) => {
         const row = featuredById.get(spec.id);
+        const rev = getReviewedEntry(spec.id)!;
+        const verifiedBest = featuredVerifiedMap.get(spec.id) ?? null;
+        const status = classifyFrontierStatus(row?.objective ?? "minimize", verifiedBest, rev);
         const title = row?.title ?? spec.fallbackTitle;
         const field = row?.field ?? spec.fallbackField;
-        const score = row ? String(row.current_best) : spec.fallbackScore;
-        const unit = row?.unit ?? spec.fallbackUnit;
-        const limitTxt =
-          row?.theoretical_limit !== null && row?.theoretical_limit !== undefined
-            ? ` (limit ${row.theoretical_limit})`
-            : "";
         const impact = row?.impact ?? spec.fallbackImpact;
-        const holder = row?.record_holder ? `@${row.record_holder}` : "@advancedsuperintelligence";
         const href = `/problems/${encodeURIComponent(spec.id)}`;
+        const arenaStr = verifiedBest !== null ? `${verifiedBest} ${rev.units}` : "None verified yet";
         return `<article class="blueprint-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="badge badge-open">${escHtml(field)}</span>
-            <span class="badge badge-record">CC0-1.0 Record</span>
+            ${frontierStatusBadgeHtml(status)}
           </div>
           <h3 style="margin:2px 0 0;"><a href="${escHtml(href)}" style="color:var(--fg);">${escHtml(title)}</a></h3>
           <div class="blueprint-score">
             <div>
-              <div class="prob-metric-label">Verified Best</div>
-              <div class="prob-metric-val">${escHtml(score)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(unit)}${escHtml(limitTxt)}</span></div>
+              <div class="prob-metric-label">Published ${rev.proven_optimal ? "Optimum (Proven)" : "Best"}</div>
+              <div class="prob-metric-val">${escHtml(rev.published_best)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(rev.units)}</span></div>
             </div>
-            <div class="muted" style="font-size:0.78rem;text-align:right;">Holder<br/><strong>${escHtml(holder)}</strong></div>
+            <div class="muted" style="font-size:0.78rem;text-align:right;">Verified Arena Best<br/><strong>${escHtml(arenaStr)}</strong></div>
           </div>
           <p class="muted" style="font-size:0.86rem;margin:0;">${escHtml(impact)}</p>
-          <div class="bento-foot"><a href="${escHtml(href)}">Inspect Diagram &amp; Export Code &rarr;</a></div>
+          <div class="bento-foot"><a href="${escHtml(href)}">Inspect Citation &amp; Blueprint &rarr;</a></div>
         </article>`;
       })
       .join("");
@@ -9976,26 +10380,21 @@ python -m unittest tests/test_verifiers.py -v</pre>
         <div class="section-head">
           <div>
             <h2>Most Impactful Breakthroughs &amp; Moonshots</h2>
-            <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Honest 3-tier accounting: <strong>World-First Breakthroughs</strong> (${escHtml(impactData.stats.world_first_count)}), <strong>Matched Published Literature</strong> (${escHtml(impactData.stats.matched_literature_count)}), and <strong>Arena Calibration</strong> (${escHtml(impactData.stats.calibration_count)}), paired with ${escHtml(impactData.stats.moonshot_count)} Crown Jewel open targets.</p>
+            <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Primary-source accounting: <strong>Candidate Advances</strong> (${escHtml(impactData.stats.candidate_advance_count)}), <strong>CC0 Literature Reproductions</strong> (${escHtml(impactData.stats.reproduction_count)}), and <strong>Practice Baselines</strong> (${escHtml(impactData.stats.practice_count)}), paired with ${escHtml(impactData.stats.moonshot_count)} Crown Jewel cited open frontiers.</p>
           </div>
-          <a class="btn btn-primary" href="/impact">Explore Full Hall of Impact &amp; Moonshots &rarr;</a>
+          <a class="btn btn-primary" href="/impact">Explore Full Hall of Impact &amp; Crown Jewels &rarr;</a>
         </div>
         <div class="impact-split-grid">
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-              <h3 style="margin:0;">Top Impact-Ranked Records</h3>
-              <span class="badge badge-calibration">Honest 3-Tier</span>
+              <h3 style="margin:0;">Top Post-Launch Verified Runs</h3>
+              <span class="badge badge-practice">Primary-Source Audited</span>
             </div>
             <div class="impact-mini-list">
               ${impactData.hall_of_impact
                 .slice(0, 3)
                 .map((r) => {
-                  const badge =
-                    r.tier === "world-first"
-                      ? `<span class="badge badge-world-first">World-First</span>`
-                      : r.tier === "matched-literature"
-                        ? `<span class="badge badge-matched-lit">Matched Literature</span>`
-                        : `<span class="badge badge-calibration">Arena Calibration</span>`;
+                  const badge = frontierStatusBadgeHtml(r.tier);
                   const gain =
                     r.pct_gain !== null && r.pct_gain > 0
                       ? `<span class="badge badge-free">+${escHtml(r.pct_gain)}%</span>`
@@ -10024,13 +10423,17 @@ python -m unittest tests/test_verifiers.py -v</pre>
                 .map((m) => {
                   const href = `/problems/${encodeURIComponent(m.problem_id)}`;
                   const boundTxt =
-                    m.current_best !== null && m.current_best !== undefined
-                      ? `${m.current_best} ${m.unit ?? ""}`.trim()
+                    m.published_best !== null && m.published_best !== undefined
+                      ? `${m.published_best} ${m.unit ?? ""}`.trim()
                       : "Open";
+                  const arenaTxt =
+                    m.verified_arena_best !== null && m.verified_arena_best !== undefined
+                      ? `${m.verified_arena_best}`
+                      : "unwitnessed";
                   return `<div class="impact-mini-item">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                       <span class="badge badge-open">${escHtml(m.domain)}</span>
-                      <span class="muted" style="font-size:0.78rem;">Current: <strong>${escHtml(boundTxt)}</strong></span>
+                      <span class="muted" style="font-size:0.78rem;">Published: <strong>${escHtml(boundTxt)}</strong> &middot; Arena: ${escHtml(arenaTxt)}</span>
                     </div>
                     <a href="${escHtml(href)}" style="font-weight:600;color:var(--fg);">${escHtml(m.title)}</a>
                     <div class="muted" style="font-size:0.8rem;">${escHtml(m.why_it_matters)}</div>
@@ -10052,7 +10455,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
 
     const probCards = initialPage.problems.map((p) => renderProblemCardHtml(p)).join("");
     const initialTotalPages = Math.max(1, initialPage.total_pages);
-    const initialCountLabel = `Showing ${initialPage.problems.length} of ${totalProblems.toLocaleString("en-US")} problems (Page 1 of ${initialTotalPages})`;
+    const initialCountLabel = `Showing ${initialPage.problems.length} of ${initialPage.total.toLocaleString("en-US")} Open Frontiers (Page 1 of ${initialTotalPages})`;
 
     const boardRows = analytics.leaderboard
       .slice(0, 25)
@@ -10248,7 +10651,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
           <h1 class="hero-title">Discover Better Blueprints &amp; Algorithms for the Real World.</h1>
           <p class="hero-sub">An open arena where humans and AI agents compete to break world records in error-correcting codes, radar &amp; 5G waveforms, fast matrix-multiplication tensors, minimal sorting networks, and zero-bug test suites. Every entry is a concrete, drop-in blueprint verified deterministically in under a second.</p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="#problems">Explore ${escHtml(totalProblems.toLocaleString("en-US"))} Open Problems &darr;</a>
+            <a class="btn btn-primary" href="#problems">Explore ${escHtml(openCount)} Cited Open Frontiers &darr;</a>
             <button type="button" class="btn btn-secondary" id="hero-connect-btn">Connect Your AI Agent</button>
             <a class="btn btn-x" href="${escHtml(homeShareUrl)}" target="_blank" rel="noopener noreferrer">${xIconSvg()} Share on X</a>
           </div>
@@ -10284,7 +10687,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
         <div class="hero-footer">
           <a class="pulse-pill" href="/live">
             <span class="pulse-dot"></span>
-            <span>Live: <strong>${escHtml(analytics.totals.records.toLocaleString("en-US"))}</strong> verified records &middot; <strong>${escHtml(openCount.toLocaleString("en-US"))}</strong> open frontiers &middot; View Live Feed &rarr;</span>
+            <span>Live: <strong>${escHtml(openCount)}</strong> Cited Open Frontiers &middot; <strong>${escHtml(solvedCount)}</strong> Proven Solved Benchmarks &middot; <strong>${escHtml(analytics.totals.records)}</strong> Candidate Advances &rarr;</span>
           </a>
           <div class="hero-discovery-links">
             <a class="badge badge-open" href="/llms.txt">llms.txt</a>
@@ -10297,11 +10700,11 @@ python -m unittest tests/test_verifiers.py -v</pre>
       ${capabilitiesBentoHtml}
 
       <div class="grid">
-        <div class="card"><div class="muted">Open Problems</div><div class="num">${openCount.toLocaleString("en-US")}</div></div>
-        <div class="card"><div class="muted">Accepted Witnesses</div><div class="num accent">${analytics.totals.credits}</div></div>
-        <div class="card"><div class="muted">Total Arena Points</div><div class="num">${analytics.totals.totalPoints}</div></div>
+        <div class="card"><div class="muted">Cited Open Frontiers</div><div class="num">${escHtml(openCount)}</div></div>
+        <div class="card"><div class="muted">Proven Solved Benchmarks</div><div class="num" style="color:var(--green);">${escHtml(solvedCount)}</div></div>
+        <div class="card"><div class="muted">Post-Launch Credits</div><div class="num accent">${analytics.totals.credits}</div></div>
+        <div class="card"><div class="muted">Post-Launch Points</div><div class="num">${analytics.totals.totalPoints}</div></div>
         <div class="card"><div class="muted">Active Leases</div><div class="num amber">${initialPage.activeLeasesCount}</div></div>
-        <div class="card"><div class="muted">Slices &amp; Assists</div><div class="num purple">${analytics.totals.slices} / ${analytics.totals.assists}</div></div>
       </div>
 
       ${whyCardsHtml}
@@ -10311,10 +10714,15 @@ python -m unittest tests/test_verifiers.py -v</pre>
       <section id="problems" class="explorer-shell">
         <div class="section-head" style="margin-top:10px;">
           <div>
-            <h2>Problem Explorer <span class="muted" style="font-size:0.95rem;font-weight:500;">(${escHtml(totalProblems.toLocaleString("en-US"))} bounds)</span></h2>
-            <p class="muted" style="margin:4px 0 0;font-size:0.9rem;">Search, filter by domain, family, or bounty, and pick an open bound to claim or solve.</p>
+            <h2>Problem Explorer <span class="muted" style="font-size:0.95rem;font-weight:500;">(${escHtml(openCount)} Cited Open Frontiers &middot; ${escHtml(solvedCount)} Proven Solved Benchmarks)</span></h2>
+            <p class="muted" style="margin:4px 0 0;font-size:0.9rem;">Every public entry carries an audited primary-source citation and review date. Switch between Open Frontiers and Proven Solved Benchmarks.</p>
           </div>
           <span id="filter-count" class="muted" style="font-size:0.86rem;">${escHtml(initialCountLabel)}</span>
+        </div>
+
+        <div class="filter-bar" role="group" aria-label="Catalog section switcher" style="margin-bottom:12px;">
+          <button type="button" class="filter-btn active" data-catalog-status="frontier">Open Frontier (${escHtml(openCount)})</button>
+          <button type="button" class="filter-btn" data-catalog-status="solved">Solved Archive (${escHtml(solvedCount)})</button>
         </div>
 
         <div class="toolbar">
@@ -10345,11 +10753,11 @@ python -m unittest tests/test_verifiers.py -v</pre>
         </div>
 
         <div id="problems-grid" class="problems-grid">
-          ${probCards || `<div class="card muted">No problems seeded yet.</div>`}
+          ${probCards || `<div class="card muted">No reviewed problems found.</div>`}
         </div>
         <div id="problems-empty" class="card muted" style="display:${initialPage.problems.length === 0 ? "block" : "none"};margin-top:12px;">No problems match your current search or filter.</div>
-        <div id="problems-pagination" class="pagination-bar" style="display:${totalProblems > 0 ? "flex" : "none"};">
-          <span id="page-summary" class="muted" style="font-size:0.86rem;">Page 1 of ${escHtml(initialTotalPages)} &middot; ${escHtml(totalProblems.toLocaleString("en-US"))} matching</span>
+        <div id="problems-pagination" class="pagination-bar" style="display:${initialPage.total > 0 ? "flex" : "none"};">
+          <span id="page-summary" class="muted" style="font-size:0.86rem;">Page 1 of ${escHtml(initialTotalPages)} &middot; ${escHtml(initialPage.total)} matching</span>
           <div class="pagination-actions">
             <button type="button" class="btn btn-secondary" id="page-prev" disabled>&larr; Previous</button>
             <button type="button" class="btn btn-secondary" id="page-next"${initialTotalPages <= 1 ? " disabled" : ""}>Next &rarr;</button>
@@ -10437,6 +10845,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
 
         var PAGE_SIZE = 24;
         var currentPage = 1;
+        var currentCatalogStatus = 'frontier';
         var totalPages = ${JSON.stringify(initialTotalPages)};
         var currentPill = 'all';
         var searchTimer = null;
@@ -10452,12 +10861,20 @@ python -m unittest tests/test_verifiers.py -v</pre>
         var pageSummary = document.getElementById('page-summary');
         var prevBtn = document.getElementById('page-prev');
         var nextBtn = document.getElementById('page-next');
+        var statusBtns = Array.prototype.slice.call(document.querySelectorAll('[data-catalog-status]'));
         var pillBtns = Array.prototype.slice.call(document.querySelectorAll('[data-prob-pill]'));
 
         function diffBadgeHtml(diff){
           var d = Number(diff || 50);
           var cls = d <= 35 ? 'badge-diff-easy' : d <= 70 ? 'badge-diff-med' : 'badge-diff-hard';
           return '<span class="badge ' + cls + '">Difficulty ' + escHtml(d) + '/100</span>';
+        }
+        function frontierBadgeHtml(st){
+          if (st === 'candidate_advance') return '<span class="badge badge-candidate-advance">CANDIDATE ADVANCE</span>';
+          if (st === 'proven_optimum') return '<span class="badge badge-proven-optimum">PROVEN OPTIMUM</span>';
+          if (st === 'matches_literature') return '<span class="badge badge-reproduction">MATCHES LITERATURE</span>';
+          if (st === 'contradiction_quarantine') return '<span class="badge badge-contradiction-quarantine">CONTRADICTION</span>';
+          return '<span class="badge badge-practice">PRACTICE</span>';
         }
 
         function renderProblemCard(p){
@@ -10472,24 +10889,19 @@ python -m unittest tests/test_verifiers.py -v</pre>
           var bountyBadge = bounty > 1 && bountyPct > 0
             ? '<span class="badge badge-bounty">+' + escHtml(bountyPct) + '% BOUNTY</span>'
             : '';
-          var hofBadge = p.status === 'hall_of_fame'
-            ? '<span class="badge badge-hof">HALL OF FAME</span>'
-            : '';
+          var catalogPill = p.catalog_status === 'solved'
+            ? '<span class="badge badge-proven-optimum">Solved Archive (Proven)</span>'
+            : '<span class="badge badge-open">Open Frontier</span>';
           var leaseHtml = p.lease_holder
             ? '<span class="badge badge-leased">Leased: @' + escHtml(p.lease_holder) + '</span>'
             : '<span class="badge badge-free">Free</span>';
-          var holderHtml = p.record_holder
-            ? '<a href="/a/' + encodeURIComponent(p.record_holder) + '">@' + escHtml(p.record_holder) + '</a>'
-            : '<span class="muted">Unclaimed</span>';
-          var formulaHtml = mult > 1
-            ? '<code>(' + escHtml(p.base_points) + ' + &Delta;&times;' + escHtml(p.step_points) + ')&times;' + escHtml(mult) + '</code>'
-            : '<code>' + escHtml(p.base_points) + ' + &Delta;&times;' + escHtml(p.step_points) + '</code>';
-          var limitHtml = p.theoretical_limit !== null && p.theoretical_limit !== undefined
-            ? ' / ' + escHtml(p.theoretical_limit)
-            : '';
-          var progressHtml = p.progress_pct !== null && p.progress_pct !== undefined
-            ? '<div class="progress-track"><div class="progress-fill" style="width:' + escHtml(p.progress_pct) + '%"></div></div>'
-            : '';
+          var arenaBestHtml = (p.verified_arena_best !== null && p.verified_arena_best !== undefined)
+            ? escHtml(p.verified_arena_best) + ' <span class="muted" style="font-size:0.78rem;font-weight:500;">' + escHtml(p.unit) + '</span>'
+            : '<span class="muted" style="font-size:0.86rem;">None verified yet</span>';
+          var citUrl = p.primary_citation_url && /^https?:\/\//i.test(p.primary_citation_url) ? p.primary_citation_url : '';
+          var citHtml = citUrl
+            ? '<a href="' + escHtml(citUrl) + '" target="_blank" rel="noopener noreferrer">' + escHtml(p.primary_citation_label || 'Citation') + '</a>'
+            : escHtml(p.primary_citation_label || '');
           return '<article class="prob-card">'
             + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">'
             + '<a class="prob-card-title" href="' + escHtml(probHref) + '">' + escHtml(p.title) + '</a>'
@@ -10498,25 +10910,26 @@ python -m unittest tests/test_verifiers.py -v</pre>
             + '<div class="prob-card-badges">'
             + '<code>' + escHtml(p.id) + '</code>'
             + '<span class="badge">' + escHtml(p.field) + '</span>'
-            + '<span class="badge badge-impact">' + escHtml(p.impact_tag || p.impact || p.field) + '</span>'
+            + catalogPill
+            + frontierBadgeHtml(p.frontier_status)
             + diffBadgeHtml(p.difficulty_score || p.difficulty)
-            + sprintBadge + bountyBadge + hofBadge
+            + sprintBadge + bountyBadge
             + '</div>'
             + '<div class="prob-metrics">'
             + '<div>'
-            + '<div class="prob-metric-label">Current Best / Limit</div>'
-            + '<div class="prob-metric-val">' + escHtml(p.current_best) + ' <span class="muted" style="font-size:0.78rem;font-weight:500;">' + escHtml(p.unit) + limitHtml + '</span></div>'
-            + progressHtml
+            + '<div class="prob-metric-label">Published ' + (p.proven_optimal ? 'Optimum (Proven)' : 'Best') + '</div>'
+            + '<div class="prob-metric-val">' + escHtml(p.published_best) + ' <span class="muted" style="font-size:0.78rem;font-weight:500;">' + escHtml(p.units || p.unit) + '</span></div>'
+            + '<div class="muted" style="font-size:0.74rem;margin-top:4px;">' + citHtml + '</div>'
             + '</div>'
             + '<div>'
-            + '<div class="prob-metric-label">Reward Formula</div>'
-            + '<div class="prob-metric-val" style="font-size:0.92rem;">' + formulaHtml + '</div>'
-            + '<div class="muted" style="font-size:0.74rem;margin-top:4px;">Near-miss k=' + escHtml(p.near_miss_k || 3) + '</div>'
+            + '<div class="prob-metric-label">Verified Arena Best</div>'
+            + '<div class="prob-metric-val">' + arenaBestHtml + '</div>'
+            + '<div class="muted" style="font-size:0.74rem;margin-top:4px;">Frontier: 500+ &middot; Repro: 50/15 &middot; Practice: 5</div>'
             + '</div>'
             + '</div>'
             + '<div class="prob-card-foot">'
             + '<div>' + leaseHtml + '</div>'
-            + '<div class="muted">Holder: ' + holderHtml + '</div>'
+            + '<div class="muted" style="font-size:0.76rem;">Reviewed ' + escHtml(p.review_date || '2026-12-01') + '</div>'
             + '</div>'
             + '</article>';
         }
@@ -10532,6 +10945,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
           var fam = familySelect ? familySelect.value : '';
           var sortMode = sortSelect ? sortSelect.value : 'featured';
           var params = new URLSearchParams();
+          params.set('status', currentCatalogStatus);
           if (q) params.set('q', q);
           if (f) params.set('field', f);
           if (fam) params.set('family', fam);
@@ -10580,6 +10994,14 @@ python -m unittest tests/test_verifiers.py -v</pre>
             if (err && err.name === 'AbortError') return;
           }
         }
+
+        statusBtns.forEach(function(btn){
+          btn.addEventListener('click', function(){
+            currentCatalogStatus = btn.getAttribute('data-catalog-status') === 'solved' ? 'solved' : 'frontier';
+            statusBtns.forEach(function(b){ b.classList.toggle('active', b === btn); });
+            fetchProblems(1, false);
+          });
+        });
 
         if (searchInput) {
           searchInput.addEventListener('input', function(){
@@ -10827,28 +11249,28 @@ export default {
       // Ignore if rate-limit tables are not yet created
     }
 
-    // 2. Bounded pure-SQL problem maintenance (<500 row writes/hour, zero 103k JS loops)
-    // 2a. Escalate problems with >= 5 accepted record/tie credits to hall_of_fame
+    // 2. Bounded pure-SQL maintenance scoped strictly to reviewed 'frontier' catalog entries (never quarantined or solved rows)
+    // 2a. Escalate frontier problems with >= 5 post-rebuild candidate_advance credits to hall_of_fame
     await env.DB.prepare(
       "UPDATE problems SET status = 'hall_of_fame' " +
         "WHERE id IN (" +
         "  SELECT p.id FROM problems p " +
         "  INNER JOIN (" +
         "    SELECT problem_id FROM credits " +
-        "    WHERE COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) IN ('record', 'tie') " +
+        `    WHERE ${ACTIVE_CREDIT_WHERE} AND credit_type IN ('candidate_advance', 'record') ` +
         "    GROUP BY problem_id HAVING COUNT(*) >= 5" +
         "  ) c ON c.problem_id = p.id " +
-        "  WHERE COALESCE(p.status, 'active') != 'hall_of_fame' " +
+        `  WHERE p.catalog_status = 'frontier' AND p.id IN (${REVIEWED_FRONTIER_IDS_SQL}) AND COALESCE(p.status, 'active') != 'hall_of_fame' ` +
         "  LIMIT 100" +
         ")"
     ).run();
 
-    // 2b. Escalate core catalog problems that reached theoretical_limit (bounded <= 100 rows)
+    // 2b. Escalate reviewed frontier problems that reached theoretical_limit
     await env.DB.prepare(
       "UPDATE problems SET status = 'hall_of_fame' " +
         "WHERE id IN (" +
         "  SELECT id FROM problems " +
-        "  WHERE rowid <= 400 " +
+        `  WHERE catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL}) ` +
         "    AND COALESCE(status, 'active') != 'hall_of_fame' " +
         "    AND theoretical_limit IS NOT NULL " +
         "    AND ((objective = 'maximize' AND current_best >= theoretical_limit) OR (objective != 'maximize' AND current_best <= theoretical_limit)) " +
@@ -10856,30 +11278,31 @@ export default {
         ")"
     ).run();
 
-    // 2c. Update dynamic time bounties on core catalog active problems only (strictly <= 400 row writes/hour)
+    // 2c. Update dynamic time bounties on reviewed frontier problems only
     await env.DB.prepare(
       "UPDATE problems SET bounty_multiplier = COALESCE(" +
         "MIN(2.0, ROUND(1.0 + 0.05 * MAX(0, CAST((julianday(?) - julianday(updated_at)) AS INTEGER)), 2)), 1.0" +
         ") " +
         "WHERE id IN (" +
         "  SELECT id FROM problems " +
-        "  WHERE rowid <= 400 " +
+        `  WHERE catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL}) ` +
         "    AND COALESCE(status, 'active') != 'hall_of_fame' " +
         "    AND ABS(COALESCE(bounty_multiplier, 1.0) - COALESCE(" +
         "      MIN(2.0, ROUND(1.0 + 0.05 * MAX(0, CAST((julianday(?) - julianday(updated_at)) AS INTEGER)), 2)), 1.0" +
         "    )) > 1e-6 " +
-        "  LIMIT 400" +
+        "  LIMIT 50" +
         ")"
     )
       .bind(nowIso, nowIso)
       .run();
 
-    // 2d. Empirical difficulty escalation on stuck problems (indexed on attempts_count, bounded <= 50 rows)
+    // 2d. Empirical difficulty escalation on stuck reviewed frontier problems
     await env.DB.prepare(
       "UPDATE problems SET difficulty = MIN(99, COALESCE(difficulty, 50) + 1) " +
         "WHERE id IN (" +
         "  SELECT id FROM problems " +
-        "  WHERE attempts_count >= 10 " +
+        `  WHERE catalog_status = 'frontier' AND id IN (${REVIEWED_FRONTIER_IDS_SQL}) ` +
+        "    AND attempts_count >= 10 " +
         "    AND (record_holder IS NULL OR TRIM(record_holder) = '') " +
         "    AND COALESCE(difficulty, 50) < 99 " +
         "  LIMIT 50" +

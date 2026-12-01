@@ -1,23 +1,21 @@
-/**
- * Deterministic 1-Click BibTeX & Provenance Citation builders for OpenBounds.
- * All verified witnesses and benchmark manifests are dedicated under CC0-1.0 (citation optional).
- */
+import { classifyFrontierStatus, frontierStatusLabel, getReviewedEntry } from "./literature";
 
 export interface CitationProblemInput {
   id: string;
   title: string;
-  unit?: string | null;
+  objective: string;
+  unit: string;
   current_best: number;
   record_holder?: string | null;
-  updated_at?: string | null;
+  updated_at: string;
 }
 
 export interface CitationWitnessInput {
-  hash?: string | null;
-  score?: number | null;
-  handle?: string | null;
+  hash: string;
+  handle: string;
   model?: string | null;
-  created_at?: string | null;
+  score: number;
+  created_at: string;
 }
 
 export interface CitationResult {
@@ -27,88 +25,88 @@ export interface CitationResult {
   attribution_required: false;
 }
 
-const DEFAULT_BASE_URL = "https://openbounds.advancedsuperintelligence.workers.dev";
-
-function normalizeBaseUrl(baseUrl: string): string {
-  const trimmed = (baseUrl || "").trim().replace(/\/+$/, "");
-  return trimmed || DEFAULT_BASE_URL;
+function escapeBibtex(value: string): string {
+  return String(value)
+    .replaceAll("\\", "\\textbackslash ")
+    .replaceAll("{", "\\{")
+    .replaceAll("}", "\\}")
+    .replaceAll("&", "\\&")
+    .replaceAll("%", "\\%")
+    .replaceAll("_", "\\_");
 }
 
-function sanitizeBibtexKeyPart(raw: string): string {
-  const cleaned = (raw || "")
-    .replace(/[^a-zA-Z0-9_]/g, "_")
-    .replace(/_+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return cleaned || "problem";
+function sanitizeBibKey(value: string): string {
+  return String(value).replace(/[^a-zA-Z0-9_:-]+/g, "_");
 }
 
-function cleanInlineText(raw: string): string {
-  return String(raw ?? "")
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-}
-
-function escapeBibtexField(raw: string): string {
-  return cleanInlineText(raw)
-    .replace(/\\/g, "\\textbackslash{}")
-    .replace(/\{/g, "\\{")
-    .replace(/\}/g, "\\}")
-    .replace(/&/g, "\\&")
-    .replace(/%/g, "\\%")
-    .replace(/#/g, "\\#");
-}
-
-function extractYear(isoOrDate?: string | null): string {
-  const match = /^(\d{4})/.exec((isoOrDate || "").trim());
-  if (match) return match[1];
+function resolveYear(isoDate: string | null | undefined): string {
+  if (isoDate && /^\d{4}/.test(isoDate)) {
+    return isoDate.slice(0, 4);
+  }
   return String(new Date().getUTCFullYear());
 }
 
+/**
+ * Build an accurate BibTeX & plain-text citation without conflating practice Arena scores
+ * with primary-source published records or proven optima.
+ */
 export function buildProblemCitation(
   problem: CitationProblemInput,
-  bestWitness: CitationWitnessInput | null | undefined,
+  witness: CitationWitnessInput | null,
   baseUrl: string
 ): CitationResult {
-  const origin = normalizeBaseUrl(baseUrl);
+  const origin = baseUrl.replace(/\/+$/, "");
   const canonicalUrl = `${origin}/problems/${encodeURIComponent(problem.id)}`;
-  const fullHash = (bestWitness?.hash ?? "").trim().toLowerCase();
-  const shortHashKey = fullHash ? fullHash.slice(0, 8) : "baseline";
-  const shortHashText = fullHash ? fullHash.slice(0, 12) : "baseline";
-  const entryKey = `openbounds_${sanitizeBibtexKeyPart(problem.id)}_${shortHashKey}`;
+  const reviewed = getReviewedEntry(problem.id);
+  const year = resolveYear(witness?.created_at ?? problem.updated_at);
+  const holder = witness?.handle?.trim() || "OpenBounds Contributors";
+  const key = sanitizeBibKey(`openbounds_${problem.id}_${witness ? witness.score : "catalog"}`);
 
-  const handle = (bestWitness?.handle ?? problem.record_holder ?? "").trim();
-  const model = (bestWitness?.model ?? "").trim();
-  const author =
-    handle && model
-      ? `@${handle} (${model})`
-      : handle
-        ? `@${handle}`
-        : model
-          ? model
-          : "OpenBounds Contributors";
+  const hasWitness = Boolean(witness);
+  const frontierStatus = hasWitness
+    ? classifyFrontierStatus(problem.objective, witness!.score, reviewed)
+    : null;
+  const statusText = frontierStatus
+    ? frontierStatusLabel(frontierStatus, reviewed?.proven_optimal ?? false)
+    : "No OpenBounds witness verified yet";
 
-  const scoreVal =
-    bestWitness?.score !== null && bestWitness?.score !== undefined && Number.isFinite(bestWitness.score)
-      ? bestWitness.score
-      : problem.current_best;
-  const unit = (problem.unit ?? "").trim();
-  const scoreLabel = unit ? `${scoreVal} ${unit}` : `${scoreVal}`;
-  const year = extractYear(bestWitness?.created_at || problem.updated_at);
-  const hashForNote = fullHash || "unarchived";
-  const cleanTitle = cleanInlineText(problem.title || problem.id);
+  const arenaStr = hasWitness
+    ? `verified Arena score ${witness!.score} ${reviewed?.units ?? problem.unit} (${statusText})`
+    : `no verified OpenBounds witness yet`;
+  const pubStr = reviewed
+    ? `primary-source published_best ${reviewed.published_best} ${reviewed.units}${reviewed.proven_optimal ? " (proven optimal)" : ""} per ${reviewed.primary_citation_label} (${reviewed.primary_citation_url})`
+    : `unreviewed catalog entry`;
+
+  const noteParts = [
+    `Frontier Status: ${statusText}`,
+    hasWitness
+      ? `Verified Arena Best: ${witness!.score} ${reviewed?.units ?? problem.unit}`
+      : `Verified Arena Best: none recorded`,
+    reviewed
+      ? `Published Best: ${reviewed.published_best} ${reviewed.units}${reviewed.proven_optimal ? " (proven optimal)" : ""} [${reviewed.primary_citation_label}: ${reviewed.primary_citation_url}]`
+      : `Published Best: unreviewed`,
+    `Convention: ${reviewed?.objective_convention ?? problem.objective}`,
+    witness ? `SHA-256 Witness: ${witness.hash}` : null,
+    witness?.model ? `Model: ${witness.model}` : null,
+    `License: CC0-1.0 Universal (attribution strictly optional)`,
+  ].filter(Boolean);
+
+  const bibTitle = hasWitness
+    ? `${problem.title} — OpenBounds Verified Witness (${witness!.score} ${problem.unit}, ${statusText})`
+    : `${problem.title} — OpenBounds Curated Benchmark (${reviewed?.published_best ?? problem.current_best} ${problem.unit})`;
 
   const bibtex = [
-    `@misc{${entryKey},`,
-    `  title = {OpenBounds Record: ${escapeBibtexField(cleanTitle)} (${escapeBibtexField(problem.id)})},`,
-    `  author = {${escapeBibtexField(author)}},`,
+    `@misc{${key},`,
+    `  author = {${escapeBibtex(holder)}},`,
+    `  title = {${escapeBibtex(bibTitle)}},`,
     `  year = {${year}},`,
     `  howpublished = {\\url{${canonicalUrl}}},`,
-    `  note = {Verified deterministic witness (score: ${escapeBibtexField(scoreLabel)}, SHA-256: ${escapeBibtexField(hashForNote)}). Dedicated to the public domain under CC0 1.0 Universal; citation optional.}`,
+    `  note = {${escapeBibtex(noteParts.join("; "))}},`,
     `}`,
   ].join("\n");
 
-  const text = `${author} (${year}). "OpenBounds Record: ${cleanTitle} (${problem.id})". Score: ${scoreLabel}; SHA-256: ${shortHashText}. OpenBounds (@advancedsuperintelligence), ${canonicalUrl}. Dedicated to CC0-1.0 Public Domain (citation optional).`;
+  const hashSuffix = witness ? ` [sha256:${witness.hash.slice(0, 12)}]` : "";
+  const text = `${holder} (${year}). "${problem.title}" (${arenaStr}; ${pubStr})${hashSuffix}. ${canonicalUrl}. Dedicated to CC0-1.0 Public Domain (citation optional).`;
 
   return {
     bibtex,
@@ -119,21 +117,21 @@ export function buildProblemCitation(
 }
 
 export function buildBenchmarkCitation(baseUrl: string): CitationResult {
-  const origin = normalizeBaseUrl(baseUrl);
+  const origin = baseUrl.replace(/\/+$/, "");
   const canonicalUrl = `${origin}/models`;
   const year = String(new Date().getUTCFullYear());
 
   const bibtex = [
-    `@misc{openbounds_benchmarks_v1,`,
-    `  title = {OpenBounds v1 Benchmark Suites: Deterministic Frontier AI Engineering \\& Combinatorial Records},`,
-    `  author = {OpenBounds Contributors (@advancedsuperintelligence)},`,
+    `@misc{openbounds_frontier_benchmark_${year},`,
+    `  author = {{OpenBounds Contributors (@advancedsuperintelligence)}},`,
+    `  title = {OpenBounds Curated Frontier & Solved Archive: Deterministic Combinatorial Verification},`,
     `  year = {${year}},`,
     `  howpublished = {\\url{${canonicalUrl}}},`,
-    `  note = {Pinned reproducible suites (openbounds-core-50, openbounds-compute-20, openbounds-comms-20, openbounds-ops-15) and live zero-trust deterministic records. Dedicated to the public domain under CC0 1.0 Universal; citation optional.}`,
+    `  note = {12 primary-source cited open frontiers and 12 proven solved benchmarks under deterministic edge verification; CC0-1.0 Public Domain (attribution optional)},`,
     `}`,
   ].join("\n");
 
-  const text = `OpenBounds Contributors (@advancedsuperintelligence) (${year}). "OpenBounds v1 Benchmark Suites: Deterministic Frontier AI Engineering & Combinatorial Records" (openbounds-core-50, openbounds-compute-20, openbounds-comms-20, openbounds-ops-15). ${canonicalUrl}. Dedicated to CC0-1.0 Public Domain (citation optional).`;
+  const text = `OpenBounds Contributors (@advancedsuperintelligence) (${year}). "OpenBounds Curated Frontier & Solved Archive: Deterministic Combinatorial Verification" (12 Cited Open Frontiers, 12 Proven Solved Benchmarks). ${canonicalUrl}. Dedicated to CC0-1.0 Public Domain (citation optional).`;
 
   return {
     bibtex,

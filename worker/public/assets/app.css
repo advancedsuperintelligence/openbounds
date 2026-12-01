@@ -1305,10 +1305,30 @@ footer.footer {
   background: linear-gradient(90deg, rgba(16, 185, 129, 0.24), rgba(52, 211, 153, 0.12));
   letter-spacing: 0.02em;
 }
-.badge-calibration {
+.badge-calibration,
+.badge-practice {
   color: #7dd3fc;
   border-color: rgba(56, 189, 248, 0.35);
   background: rgba(14, 165, 233, 0.12);
+}
+.badge-candidate-advance {
+  color: #fef08a;
+  border-color: rgba(251, 191, 36, 0.58);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.28), rgba(234, 179, 8, 0.14));
+  letter-spacing: 0.02em;
+}
+.badge-proven-optimum,
+.badge-reproduction {
+  color: #a7f3d0;
+  border-color: rgba(16, 185, 129, 0.52);
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.24), rgba(52, 211, 153, 0.12));
+  letter-spacing: 0.02em;
+}
+.badge-contradiction-quarantine,
+.badge-quarantined {
+  color: #fecaca;
+  border-color: rgba(239, 68, 68, 0.48);
+  background: rgba(239, 68, 68, 0.14);
 }
 .badge-moonshot {
   color: #e9d5ff;

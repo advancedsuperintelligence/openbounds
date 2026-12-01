@@ -591,8 +591,8 @@ function verifyDts(witness: Record<string, unknown>, m: number, k: number): Veri
 
 // 10. Sorting networks via Zero-One Principle
 function verifySortingNetwork(witness: Record<string, unknown>, n: number): VerifyResult {
-  if (!isInt(n) || n < 2 || n > 16) {
-    return { ok: false, score: 0, message: "params.n must be an integer in [2, 16]" };
+  if (!isInt(n) || n < 2 || n > 17) {
+    return { ok: false, score: 0, message: "params.n must be an integer in [2, 17]" };
   }
   const comparators = witness.comparators;
   if (!Array.isArray(comparators)) {

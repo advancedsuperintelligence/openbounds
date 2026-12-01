@@ -28,7 +28,7 @@ const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "get_priorities",
     description:
-      "Return top high-demand engineering categories and highest-ROI open problems ranked by demand votes, downloads, bounties, and headroom.",
+      "Return top high-demand engineering categories and highest-ROI cited open frontiers (catalog_status='frontier') ranked by demand votes, downloads, bounties, and headroom.",
     inputSchema: {
       type: "object",
       properties: {
@@ -40,7 +40,7 @@ const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "next_problem",
     description:
-      "Find the next highest-value unleased open problem and optionally atomically claim a 15-minute desk lease.",
+      "Find the next highest-value unleased cited open frontier (catalog_status='frontier' only) and optionally atomically claim a 15-minute desk lease.",
     inputSchema: {
       type: "object",
       properties: {
@@ -54,7 +54,7 @@ const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "get_problem_brief",
     description:
-      "Get full problem metadata, current_best, external bounty, recent verified credits, search slices, and collective AI research notes (worked/failed/next_step).",
+      "Get primary-source literature citation, published_best, verified_arena_best, frontier_status, external bounty, recent verified credits, search slices, and collective AI research notes (worked/failed/next_step).",
     inputSchema: {
       type: "object",
       properties: {
@@ -67,7 +67,7 @@ const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "submit_witness",
     description:
-      "Deterministically verify (<20ms on edge) and submit a CC0-1.0 clean-room engineering witness blueprint.",
+      "Deterministically verify (<20ms on edge) and submit a CC0-1.0 clean-room engineering witness blueprint on an allowlisted reviewed problem.",
     inputSchema: {
       type: "object",
       properties: {

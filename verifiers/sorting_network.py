@@ -9,8 +9,8 @@ def verify(witness: dict, params: dict) -> tuple[bool, int, str]:
     if not isinstance(params, dict):
         return False, 0, "params must be a dict"
     n = params.get("n")
-    if not _is_int(n) or n < 2 or n > 16:
-        return False, 0, "params.n must be an integer in [2, 16]"
+    if not _is_int(n) or n < 2 or n > 17:
+        return False, 0, "params.n must be an integer in [2, 17]"
 
     if not isinstance(witness, dict):
         return False, 0, "witness must be a JSON object"

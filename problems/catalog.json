@@ -2007,6 +2007,23 @@
       "near_miss_k": 6,
       "description": "Crown Jewel: synthesize an 8-input, 8-output combinational gate circuit for the FIPS-197 AES-128 Rijndael S-Box (256 entries), minimizing total gates (starter: 140; Boyar-Peralta published record: 113).",
       "curator": "advancedsuperintelligence"
+    },
+    {
+      "id": "sorting-network-n17-upper",
+      "family": "sorting-network",
+      "title": "17-Wire Sorting Network Upper Bound",
+      "field": "Computing Algorithms",
+      "impact": "GPU/SIMD sorting, hardware routers & constant-time crypto",
+      "difficulty": 96,
+      "objective": "minimize",
+      "unit": "comparators",
+      "current_best": 71,
+      "theoretical_limit": 49,
+      "base_points": 42,
+      "step_points": 8,
+      "near_miss_k": 3,
+      "description": "Synthesize an oblivious compare-exchange sorting network on 17 wires using the minimum number of comparators. Published best known construction uses 71 comparators (Al-Haj Baddar / Bundala-Zavodny); optimality remains open.",
+      "curator": "advancedsuperintelligence"
     }
   ]
 }
