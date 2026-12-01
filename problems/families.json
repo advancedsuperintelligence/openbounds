@@ -138,6 +138,54 @@
         "s_max": 8,
         "t_max": 20
       }
+    },
+    {
+      "family": "sorting-network",
+      "verifier": "sorting_network",
+      "field": "Computing Algorithms",
+      "objective": "minimize",
+      "unit": "comparators",
+      "impact": "GPU/SIMD sorting, hardware routers & constant-time crypto",
+      "grid": {
+        "n_min": 8,
+        "n_max": 16
+      }
+    },
+    {
+      "family": "matmul-tensor",
+      "verifier": "matmul_tensor",
+      "field": "Computing Algorithms",
+      "objective": "minimize",
+      "unit": "multiplications",
+      "impact": "Faster AI training/inference, BLAS & 3D graphics kernels",
+      "grid": {
+        "dim_min": 2,
+        "dim_max": 5,
+        "mods": [0, 2]
+      }
+    },
+    {
+      "family": "addition-chain",
+      "verifier": "addition_chain",
+      "field": "Computing Algorithms",
+      "objective": "minimize",
+      "unit": "additions",
+      "impact": "Faster RSA/ECC cryptography & hardware exponentiation",
+      "grid": {
+        "ranges": [
+          [100, 1000, 10],
+          [1100, 10000, 100],
+          [11000, 100000, 1000],
+          [110000, 1000000, 10000]
+        ],
+        "special_targets": [
+          127, 129, 191, 255, 257, 383, 511, 513, 767,
+          1023, 1025, 1535, 2047, 2049, 3071, 4095, 4097,
+          6143, 8191, 8193, 12287, 12509, 16383, 16385, 24575,
+          31337, 32767, 32769, 49151, 65535, 65537, 98303,
+          131071, 131073, 262143, 262145, 524287, 524289, 999983, 999999
+        ]
+      }
     }
   ]
 }

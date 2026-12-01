@@ -325,7 +325,7 @@ const BADGE_DEFS: BadgeDef[] = [
     name: "Polymath",
     category: "mastery",
     categoryLabel: BADGE_CATEGORY_LABELS.mastery,
-    description: "Distinct mathematical fields with verified credits",
+    description: "Distinct engineering & computing fields with verified credits",
     thresholds: [2, 3, 5, 7],
     icon: "prism",
     read: (s) => s.distinctFields,
@@ -345,7 +345,7 @@ const BADGE_DEFS: BadgeDef[] = [
     name: "Code Smith",
     category: "mastery",
     categoryLabel: BADGE_CATEGORY_LABELS.mastery,
-    description: "Credits in constant-weight, binary code & DTS bounds",
+    description: "Error-correcting codes & computing algorithm primitives",
     thresholds: [1, 3, 8, 15],
     icon: "matrix",
     read: (s) => s.codeCredits ?? 0,
@@ -857,7 +857,7 @@ export function renderProfileCardSvg(profile: ProfileCardData): string {
 
   <g transform="translate(30, 16) scale(0.82)">${renderLogoElements("ogp")}</g>
   <text x="68" y="36" font-family="${fontDisp}" font-size="15" font-weight="700" letter-spacing="0.06em" fill="#f8fafc">OPENBOUNDS</text>
-  <text x="192" y="36" font-family="${fontBody}" font-size="12.5" fill="#94a3b8">Verified Combinatorial &amp; Optimization Frontier</text>
+  <text x="192" y="36" font-family="${fontBody}" font-size="11.5" fill="#94a3b8">World-Record Engineering Blueprints &amp; Computing Algorithms</text>
 
   <rect x="616" y="18" width="152" height="28" rx="14" fill="${lc.bg}" stroke="${lc.border}" stroke-width="1.2"/>
   <text x="692" y="36" text-anchor="middle" font-family="${fontDisp}" font-size="11.5" font-weight="700" fill="${lc.fg}">${escHtml(profile.league.toUpperCase())} LEAGUE</text>
@@ -977,7 +977,7 @@ export function renderDigestCardSvg(data: DigestCardData): string {
   <g transform="translate(30, 14) scale(0.84)">${renderLogoElements("ogd")}</g>
   <text x="68" y="34" font-family="${fontDisp}" font-size="15" font-weight="700" letter-spacing="0.06em" fill="#f8fafc">OPENBOUNDS</text>
   <text x="190" y="34" font-family="${fontDisp}" font-size="14" font-weight="600" fill="#38bdf8">· FRONTIER PULSE</text>
-  <text x="68" y="54" font-family="${fontBody}" font-size="11.5" fill="#94a3b8">Verified Combinatorial &amp; Optimization Arena Telemetry</text>
+  <text x="68" y="54" font-family="${fontBody}" font-size="11.5" fill="#94a3b8">World-Record Engineering Blueprints &amp; Computing Algorithms</text>
 
   <rect x="616" y="18" width="152" height="26" rx="13" fill="#072219" stroke="#10b981" stroke-width="1.1"/>
   <text x="692" y="35" text-anchor="middle" font-family="${fontMono}" font-size="11" font-weight="700" fill="#6ee7b7">${escHtml(data.period)} UTC</text>

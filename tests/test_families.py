@@ -19,6 +19,7 @@ from tools.generate_frontier_sql import (  # noqa: E402
 )
 from tools.verify import load_family_verifier, verify_submission  # noqa: E402
 from verifiers import (  # noqa: E402
+    addition_chain,
     apfree,
     b3_set,
     binary_code,
@@ -27,8 +28,10 @@ from verifiers import (  # noqa: E402
     dts,
     golomb,
     labs,
+    matmul_tensor,
     ramsey,
     sidon,
+    sorting_network,
 )
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,63}$")
@@ -120,6 +123,9 @@ class FrontierEngineTests(unittest.TestCase):
                 "dts",
                 "golomb",
                 "ramsey",
+                "sorting-network",
+                "matmul-tensor",
+                "addition-chain",
             },
         )
 
@@ -128,8 +134,34 @@ class FrontierEngineTests(unittest.TestCase):
             resolved = resolve_frontier_problem(prob["id"])
             self.assertEqual(resolved, prob)
 
+        # Explicit resolver checks for Computing Algorithms families
+        for fam_id in (
+            "sorting-network-n16-upper",
+            "matmul-3x3x3-z-upper",
+            "matmul-4x4x4-f2-upper",
+            "matmul-4x5x5-z-upper",
+            "matmul-5x5x5-z-upper",
+            "addition-chain-65537-upper",
+            "addition-chain-1000000-upper",
+        ):
+            resolved = resolve_frontier_problem(fam_id)
+            self.assertIsNotNone(resolved, f"failed to resolve {fam_id}")
+            self.assertEqual(resolved["field"], "Computing Algorithms")
+
         # Invalid/out-of-grid IDs return None
-        for bad_id in ("", "unknown-id", "labs-n5-upper", "sidon-123-lower", "ca-t2-k3-v2-upper", "ramsey-r25-lower"):
+        for bad_id in (
+            "",
+            "unknown-id",
+            "labs-n5-upper",
+            "sidon-123-lower",
+            "ca-t2-k3-v2-upper",
+            "ramsey-r25-lower",
+            "sorting-network-n7-upper",
+            "sorting-network-n17-upper",
+            "matmul-5x4x5-z-upper",
+            "matmul-3x3x3-f3-upper",
+            "addition-chain-99-upper",
+        ):
             self.assertIsNone(resolve_frontier_problem(bad_id))
 
     def test_generate_frontier_sql_chunks(self):
@@ -345,6 +377,125 @@ class FrontierEngineTests(unittest.TestCase):
             self.assertTrue(res_win["ok"], f"binarycode-n16-d4-lower rejected: {res_win}")
             self.assertEqual(res_win["score"], 2048)
             self.assertTrue(res_win["is_record"])
+
+    def test_computing_algorithms_verifiers(self):
+        # 1. sorting_network (optimal 5-comparator network for n=4)
+        sn4 = [[0, 2], [1, 3], [0, 1], [2, 3], [1, 2]]
+        ok, score, _ = sorting_network.verify({"comparators": sn4}, {"n": 4})
+        self.assertTrue(ok)
+        self.assertEqual(score, 5)
+        for bad in (
+            {},
+            None,
+            {"comparators": sn4[:-1]},
+            {"comparators": [[2, 0], [1, 3], [0, 1], [2, 3], [1, 2]]},
+            {"comparators": [[0, 4]] + sn4},
+            {"comparators": [[1, 1]] + sn4},
+            {"comparators": [[False, 2], [1, 3], [0, 1], [2, 3], [1, 2]]},
+            {"comparators": [[0, True], [1, 3], [0, 1], [2, 3], [1, 2]]},
+        ):
+            self.assertFalse(sorting_network.verify(bad, {"n": 4})[0])
+
+        # Batcher's odd-even mergesort for n=8 (19 comparators) and n=16 (63 comparators)
+        def _batcher_oddeven(n: int) -> list[list[int]]:
+            comps: list[list[int]] = []
+
+            def _merge(lo: int, cnt: int, step: int) -> None:
+                m = step * 2
+                if m < cnt:
+                    _merge(lo, cnt, m)
+                    _merge(lo + step, cnt, m)
+                    for i in range(lo + step, lo + cnt - step, m):
+                        comps.append([i, i + step])
+                else:
+                    comps.append([lo, lo + step])
+
+            def _sort(lo: int, cnt: int) -> None:
+                if cnt > 1:
+                    half = cnt // 2
+                    _sort(lo, half)
+                    _sort(lo + half, half)
+                    _merge(lo, cnt, 1)
+
+            _sort(0, n)
+            return comps
+
+        sn8 = _batcher_oddeven(8)
+        ok, score, _ = sorting_network.verify({"comparators": sn8}, {"n": 8})
+        self.assertTrue(ok)
+        self.assertEqual(score, 19)
+
+        sn16 = _batcher_oddeven(16)
+        ok, score, _ = sorting_network.verify({"comparators": sn16}, {"n": 16})
+        self.assertTrue(ok)
+        self.assertEqual(score, 63)
+
+        # 2. matmul_tensor (Strassen's 7-mult 2x2x2 decomposition over Z and F2)
+        strassen_factors = [
+            [[1, 0, 0, 1], [1, 0, 0, 1], [1, 0, 0, 1]],
+            [[0, 0, 1, 1], [1, 0, 0, 0], [0, 0, 1, -1]],
+            [[1, 0, 0, 0], [0, 1, 0, -1], [0, 1, 0, 1]],
+            [[0, 0, 0, 1], [-1, 0, 1, 0], [1, 0, 1, 0]],
+            [[1, 1, 0, 0], [0, 0, 0, 1], [-1, 1, 0, 0]],
+            [[-1, 0, 1, 0], [1, 1, 0, 0], [0, 0, 0, 1]],
+            [[0, 1, 0, -1], [0, 0, 1, 1], [1, 0, 0, 0]],
+        ]
+        ok, score, _ = matmul_tensor.verify({"factors": strassen_factors}, {"m": 2, "k": 2, "n": 2, "mod": 0})
+        self.assertTrue(ok)
+        self.assertEqual(score, 7)
+
+        strassen_f2 = [[[x & 1 for x in vec] for vec in fac] for fac in strassen_factors]
+        ok, score, _ = matmul_tensor.verify({"factors": strassen_f2}, {"m": 2, "k": 2, "n": 2, "mod": 2})
+        self.assertTrue(ok)
+        self.assertEqual(score, 7)
+
+        bad_len_factor = [[[1, 0, 0], [1, 0, 0, 1], [1, 0, 0, 1]]] + strassen_factors[1:]
+        bad_bool_factor = [[[True, 0, 0, 1], [1, 0, 0, 1], [1, 0, 0, 1]]] + strassen_factors[1:]
+        bad_val_factor = [[[1, 0, 0, 2], [1, 0, 0, 1], [1, 0, 0, 1]]] + strassen_factors[1:]
+        for bad in (
+            {},
+            None,
+            {"factors": []},
+            {"factors": strassen_factors[:-1]},
+            {"factors": bad_len_factor},
+            {"factors": bad_bool_factor},
+            {"factors": bad_val_factor},
+        ):
+            self.assertFalse(matmul_tensor.verify(bad, {"m": 2, "k": 2, "n": 2, "mod": 0})[0])
+        self.assertFalse(matmul_tensor.verify({"factors": strassen_f2}, {"m": 2, "k": 2, "n": 2, "mod": 1})[0])
+
+        # 3. addition_chain (valid shortest chain for 15 has 5 additions)
+        ok, score, _ = addition_chain.verify({"chain": [1, 2, 3, 6, 12, 15]}, {"target": 15})
+        self.assertTrue(ok)
+        self.assertEqual(score, 5)
+        for bad in (
+            {},
+            None,
+            {"chain": []},
+            {"chain": [2, 4, 15]},
+            {"chain": [1, 2, 3, 6, 12]},
+            {"chain": [1, 2, 2, 4, 15]},
+            {"chain": [1, 2, 5, 15]},
+            {"chain": [True, 2, 3, 6, 12, 15]},
+        ):
+            self.assertFalse(addition_chain.verify(bad, {"target": 15})[0])
+
+        # End-to-end verify_submission for all 3 Computing Algorithms families
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cases = [
+                ("sorting-network-n8-upper", {"comparators": sn8}, 19),
+                ("matmul-2x2x2-z-upper", {"factors": strassen_factors}, 7),
+                ("matmul-2x2x2-f2-upper", {"factors": strassen_f2}, 7),
+                ("addition-chain-127-upper", {"chain": [1, 2, 3, 6, 7, 14, 28, 31, 62, 124, 127]}, 10),
+            ]
+            for pid, witness, expected_score in cases:
+                sub_path = os.path.join(tmpdir, f"{pid}.json")
+                with open(sub_path, "w", encoding="utf-8") as f:
+                    json.dump({"problem_id": pid, "handle": "advancedsuperintelligence", "witness": witness}, f)
+                res = verify_submission(sub_path)
+                self.assertTrue(res["ok"], f"{pid} rejected: {res}")
+                self.assertEqual(res["score"], expected_score)
+                self.assertTrue(res["is_record"])
 
 
 if __name__ == "__main__":

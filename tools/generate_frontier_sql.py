@@ -32,6 +32,9 @@ _DTS_RE = re.compile(r"^dts-m(\d+)-k(\d+)-upper$")
 _GOLOMB_RE = re.compile(r"^golomb-g(\d+)-upper$")
 _RAMSEY_DASH_RE = re.compile(r"^ramsey-r(\d+)-(\d+)-lower$")
 _RAMSEY_COMPACT_RE = re.compile(r"^ramsey-r(\d)(\d)-lower$")
+_SORTNET_RE = re.compile(r"^sorting-network-n(\d+)-upper$")
+_MATMUL_RE = re.compile(r"^matmul-(\d+)x(\d+)x(\d+)-(z|f2)-upper$")
+_ADDCHAIN_RE = re.compile(r"^addition-chain-(\d+)-upper$")
 
 
 def load_families() -> dict:
@@ -383,6 +386,92 @@ def _build_ramsey(spec: dict, curator: str, s: int, t: int) -> dict:
     }
 
 
+def _build_sorting_network(spec: dict, curator: str, n: int) -> dict:
+    limit = (math.factorial(n) - 1).bit_length()
+    best = max(limit + 2, round(n * math.log2(n)))
+    diff = _clamp_diff(30 + (n - 8) * 8)
+    return {
+        "id": f"sorting-network-n{n}-upper",
+        "family": spec["family"],
+        "verifier": spec["verifier"],
+        "params": {"n": n},
+        "title": f"{n}-Wire Sorting Network Upper Bound",
+        "field": spec["field"],
+        "objective": spec["objective"],
+        "unit": spec["unit"],
+        "current_best": best,
+        "theoretical_limit": limit,
+        "base_points": 15 + (n - 8) * 3,
+        "step_points": 8,
+        "near_miss_k": 3,
+        "impact": spec["impact"],
+        "difficulty": diff,
+        "curator": curator,
+        "description": (
+            f"Find a {n}-wire comparator network [[i, j], ...] (0 <= i < j < {n}) that sorts all "
+            f"{n}! permutations, minimizing comparator count (baseline: {best})."
+        ),
+    }
+
+
+def _build_matmul_tensor(spec: dict, curator: str, m: int, k: int, n: int, mod: int) -> dict:
+    ring_tag = "z" if mod == 0 else f"f{mod}"
+    ring_label = "Z" if mod == 0 else f"F_{mod}"
+    limit = k * n
+    best = m * k * n
+    diff = _clamp_diff(18 + (best - 8) * 75 // 117)
+    return {
+        "id": f"matmul-{m}x{k}x{n}-{ring_tag}-upper",
+        "family": spec["family"],
+        "verifier": spec["verifier"],
+        "params": {"m": m, "k": k, "n": n, "mod": mod},
+        "title": f"Matrix Multiplication <{m}, {k}, {n}> over {ring_label} Rank Upper Bound",
+        "field": spec["field"],
+        "objective": spec["objective"],
+        "unit": spec["unit"],
+        "current_best": best,
+        "theoretical_limit": limit,
+        "base_points": 12 + (m + k + n - 6) * 2,
+        "step_points": max(2, 8 - best // 25),
+        "near_miss_k": max(2, best // 20),
+        "impact": spec["impact"],
+        "difficulty": diff,
+        "curator": curator,
+        "description": (
+            f"Find a rank-R bilinear tensor decomposition [u, v, w] for {m}x{k} by {k}x{n} matrix "
+            f"multiplication over {ring_label}, minimizing scalar multiplications R (baseline: {best})."
+        ),
+    }
+
+
+def _build_addition_chain(spec: dict, curator: str, target: int) -> dict:
+    limit = (target - 1).bit_length()
+    best = (target.bit_length() - 1) + (target.bit_count() - 1)
+    diff = _clamp_diff(20 + int(70 * math.log10(target / 100) / 4))
+    return {
+        "id": f"addition-chain-{target}-upper",
+        "family": spec["family"],
+        "verifier": spec["verifier"],
+        "params": {"target": target},
+        "title": f"Shortest Addition Chain for {target}",
+        "field": spec["field"],
+        "objective": spec["objective"],
+        "unit": spec["unit"],
+        "current_best": best,
+        "theoretical_limit": limit,
+        "base_points": 10 + target.bit_length() // 2,
+        "step_points": 6,
+        "near_miss_k": 2,
+        "impact": spec["impact"],
+        "difficulty": diff,
+        "curator": curator,
+        "description": (
+            f"Find an addition chain 1 = a_0 < a_1 < ... < a_L = {target} where each a_r = a_i + a_j "
+            f"(0 <= i <= j < r), minimizing L (baseline: {best})."
+        ),
+    }
+
+
 def iter_frontier_problems(skip_catalog: bool = True) -> Iterator[dict]:
     """Deterministically expand problems/families.json into 10,000+ open problem specs."""
     data = load_families()
@@ -452,6 +541,34 @@ def iter_frontier_problems(skip_catalog: bool = True) -> Iterator[dict]:
             for s in range(grid["s_min"], grid["s_max"] + 1):
                 for t in range(s, grid["t_max"] + 1):
                     prob = _build_ramsey(spec, curator, s, t)
+                    if prob["id"] not in skip_ids:
+                        yield prob
+        elif fam == "sorting-network":
+            for n in range(grid["n_min"], grid["n_max"] + 1):
+                prob = _build_sorting_network(spec, curator, n)
+                if prob["id"] not in skip_ids:
+                    yield prob
+        elif fam == "matmul-tensor":
+            d_min, d_max = grid["dim_min"], grid["dim_max"]
+            for m in range(d_min, d_max + 1):
+                for k in range(m, d_max + 1):
+                    for n in range(k, d_max + 1):
+                        for mod in grid["mods"]:
+                            prob = _build_matmul_tensor(spec, curator, m, k, n, mod)
+                            if prob["id"] not in skip_ids:
+                                yield prob
+        elif fam == "addition-chain":
+            seen_targets: set[int] = set()
+            for start, end, step in grid["ranges"]:
+                for target in range(start, end + 1, step):
+                    seen_targets.add(target)
+                    prob = _build_addition_chain(spec, curator, target)
+                    if prob["id"] not in skip_ids:
+                        yield prob
+            for target in grid.get("special_targets", []):
+                if target not in seen_targets:
+                    seen_targets.add(target)
+                    prob = _build_addition_chain(spec, curator, target)
                     if prob["id"] not in skip_ids:
                         yield prob
 
@@ -557,6 +674,34 @@ def resolve_frontier_problem(problem_id: str) -> dict | None:
             g = spec["grid"]
             if g["s_min"] <= s <= g["s_max"] and s <= t <= g["t_max"] and s < 10 and t < 10:
                 return _build_ramsey(spec, curator, s, t)
+        return None
+
+    if m := _SORTNET_RE.match(problem_id):
+        n = int(m.group(1))
+        spec = by_fam.get("sorting-network")
+        if spec:
+            g = spec["grid"]
+            if g["n_min"] <= n <= g["n_max"]:
+                return _build_sorting_network(spec, curator, n)
+        return None
+
+    if m := _MATMUL_RE.match(problem_id):
+        mv, kv, nv, ring = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
+        mod = 0 if ring == "z" else 2
+        spec = by_fam.get("matmul-tensor")
+        if spec:
+            g = spec["grid"]
+            if g["dim_min"] <= mv <= kv <= nv <= g["dim_max"] and mod in g["mods"]:
+                return _build_matmul_tensor(spec, curator, mv, kv, nv, mod)
+        return None
+
+    if m := _ADDCHAIN_RE.match(problem_id):
+        target = int(m.group(1))
+        spec = by_fam.get("addition-chain")
+        if spec:
+            g = spec["grid"]
+            if target in g.get("special_targets", []) or _in_piecewise_ranges(target, g["ranges"]):
+                return _build_addition_chain(spec, curator, target)
         return None
 
     return None
