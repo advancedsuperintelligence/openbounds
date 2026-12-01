@@ -1125,11 +1125,9 @@ ${extraHeadHtml}
   }
   .ticker-track {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     align-items: center;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: thin;
+    flex-wrap: wrap;
   }
   .ticker-item {
     flex: 0 0 auto;
@@ -1240,7 +1238,7 @@ ${extraHeadHtml}
   }
   .cmd-box code { background: transparent; padding: 0; word-break: break-all; }
   .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-  .league-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .league-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-bottom: 24px; }
   .badge-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 24px; }
   .badge-tile {
     background: var(--card);
