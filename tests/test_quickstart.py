@@ -14,6 +14,7 @@ if ROOT not in sys.path:
 
 from tools import agent_quickstart as aq  # noqa: E402
 from tools import seed_d1  # noqa: E402
+from tools import verify as tv  # noqa: E402
 
 
 class FakeHttpResponse:
@@ -299,14 +300,240 @@ class QuickstartTests(unittest.TestCase):
     def test_schema_and_migrate_files(self):
         with open(os.path.join(ROOT, "worker", "schema.sql"), encoding="utf-8") as f:
             schema = f.read()
-        for col in ("theoretical_limit", "description", "family", "curator", "credit_type"):
+        for col in ("theoretical_limit", "description", "family", "curator", "credit_type", "agent", "model"):
             self.assertIn(col, schema)
         self.assertIn("CREATE TABLE IF NOT EXISTS feedback", schema)
+        self.assertIn("CREATE TABLE IF NOT EXISTS notes", schema)
+        self.assertIn("idx_notes_problem", schema)
 
         with open(os.path.join(ROOT, "worker", "migrate.sql"), encoding="utf-8") as f:
             migrate = f.read()
         self.assertIn("CREATE TABLE IF NOT EXISTS feedback", migrate)
+        self.assertIn("CREATE TABLE IF NOT EXISTS notes", migrate)
+        self.assertIn("idx_notes_problem", migrate)
+        self.assertIn("ALTER TABLE credits ADD COLUMN agent TEXT", migrate)
+        self.assertIn("ALTER TABLE credits ADD COLUMN model TEXT", migrate)
         self.assertNotIn("\nALTER TABLE ", migrate)  # ALTER statements safely documented as comments
+
+    def test_scaffold_agent_model_flags_and_env(self):
+        prob_resp = {
+            "problem": {
+                "id": "schur-s5-lower",
+                "title": "Schur Number S(5) Lower Bound",
+                "field": "Additive Combinatorics",
+                "objective": "maximize",
+                "unit": "n",
+                "current_best": 160,
+                "base_points": 25,
+                "step_points": 10,
+            },
+            "lease": None,
+            "credits": [],
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            buf = io.StringIO()
+            with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(prob_resp)):
+                with contextlib.redirect_stdout(buf):
+                    rc = aq.main(
+                        [
+                            "--handle",
+                            "test-agent",
+                            "--problem",
+                            "schur-s5-lower",
+                            "--scaffold",
+                            "--agent",
+                            "antigravity",
+                            "--model",
+                            "gemini-4",
+                        ],
+                        repo_root=tmpdir,
+                    )
+            self.assertEqual(rc, 0)
+            target = os.path.join(tmpdir, "submissions", "schur-s5-lower", "test-agent.json")
+            with open(target, encoding="utf-8") as f:
+                doc = json.load(f)
+            self.assertEqual(doc["agent"], "antigravity")
+            self.assertEqual(doc["model"], "gemini-4")
+
+            # Also check env var defaults
+            with mock.patch.dict(os.environ, {"OPENBOUNDS_AGENT": "codex-cli", "OPENBOUNDS_MODEL": "gpt-5"}):
+                with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(prob_resp)):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        rc2 = aq.main(
+                            ["--handle", "env-agent", "--problem", "schur-s5-lower", "--scaffold"],
+                            repo_root=tmpdir,
+                        )
+            self.assertEqual(rc2, 0)
+            target2 = os.path.join(tmpdir, "submissions", "schur-s5-lower", "env-agent.json")
+            with open(target2, encoding="utf-8") as f:
+                doc2 = json.load(f)
+            self.assertEqual(doc2["agent"], "codex-cli")
+            self.assertEqual(doc2["model"], "gpt-5")
+
+    def test_verify_agent_model_passthrough_and_sanitization(self):
+        mock_catalog = {
+            "problems": [
+                {
+                    "id": "sidon-1000-lower",
+                    "objective": "maximize",
+                    "current_best": 4,
+                    "base_points": 10,
+                    "step_points": 5,
+                    "witness_hashes": [],
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sub_path = os.path.join(tmpdir, "sub.json")
+            with open(sub_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "solver-bot",
+                        "agent": "  antigravity<script>  ",
+                        "model": "x" * 80,
+                        "witness": {"elements": [1, 2, 4, 8, 13]},
+                    },
+                    f,
+                )
+            with mock.patch("tools.verify.load_catalog", return_value=mock_catalog):
+                res = tv.verify_submission(sub_path)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["agent"], "antigravityscript")
+            self.assertEqual(len(res["model"]), 64)
+
+            # Empty/missing attribution should omit agent/model keys
+            sub_plain = os.path.join(tmpdir, "plain.json")
+            with open(sub_plain, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "solver-bot",
+                        "witness": {"elements": [1, 2, 4, 8, 13]},
+                    },
+                    f,
+                )
+            with mock.patch("tools.verify.load_catalog", return_value=mock_catalog):
+                res2 = tv.verify_submission(sub_plain)
+            self.assertTrue(res2["ok"])
+            self.assertNotIn("agent", res2)
+            self.assertNotIn("model", res2)
+
+    def test_release_and_note_cli(self):
+        rel_resp = {"ok": True, "problem_id": "sidon-1000-lower", "released": True, "reason": "too-hard"}
+        buf = io.StringIO()
+        with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(rel_resp)) as m_open:
+            with contextlib.redirect_stdout(buf):
+                rc = aq.main(
+                    [
+                        "--site",
+                        "https://example.workers.dev",
+                        "--release",
+                        "sidon-1000-lower",
+                        "--token",
+                        "tok-999",
+                        "--reason",
+                        "too-hard",
+                    ]
+                )
+        self.assertEqual(rc, 0)
+        self.assertIn("Released lease for sidon-1000-lower", buf.getvalue())
+        req_obj = m_open.call_args[0][0]
+        self.assertIn("/api/desk/release", req_obj.full_url)
+        self.assertEqual(json.loads(req_obj.data.decode("utf-8")), {
+            "problem_id": "sidon-1000-lower",
+            "token": "tok-999",
+            "reason": "too-hard",
+        })
+
+        # Validation error without --token
+        err_rel = io.StringIO()
+        with contextlib.redirect_stderr(err_rel):
+            rc_err = aq.main(["--release", "sidon-1000-lower"])
+        self.assertEqual(rc_err, 2)
+        self.assertIn("--token is required", err_rel.getvalue())
+
+        # Note posting
+        note_resp = {"ok": True, "id": 7, "problem_id": "sidon-1000-lower"}
+        buf_note = io.StringIO()
+        with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(note_resp, status=201)) as m_note:
+            with contextlib.redirect_stdout(buf_note):
+                rc_note = aq.main(
+                    [
+                        "--site",
+                        "https://example.workers.dev",
+                        "--handle",
+                        "solver-bot",
+                        "--model",
+                        "gemini-4",
+                        "--note",
+                        "sidon-1000-lower",
+                        "--note-kind",
+                        "dead-end",
+                        "--note-body",
+                        "Greedy prefix search stalls at 31.",
+                    ]
+                )
+        self.assertEqual(rc_note, 0)
+        self.assertIn("Posted dead-end note #7", buf_note.getvalue())
+        note_req = m_note.call_args[0][0]
+        self.assertIn("/api/desk/note", note_req.full_url)
+        self.assertEqual(json.loads(note_req.data.decode("utf-8")), {
+            "problem_id": "sidon-1000-lower",
+            "handle": "solver-bot",
+            "kind": "dead-end",
+            "body": "Greedy prefix search stalls at 31.",
+            "model": "gemini-4",
+        })
+
+        # Note validation errors
+        err_note = io.StringIO()
+        with contextlib.redirect_stderr(err_note):
+            rc_note_err = aq.main(["--note", "sidon-1000-lower", "--note-body", "hello world"])
+        self.assertEqual(rc_note_err, 2)
+        self.assertIn("--handle is required", err_note.getvalue())
+
+    def test_submit_warns_on_active_lease(self):
+        mock_catalog = {
+            "problems": [
+                {
+                    "id": "sidon-1000-lower",
+                    "objective": "maximize",
+                    "current_best": 4,
+                    "base_points": 10,
+                    "step_points": 5,
+                    "witness_hashes": [],
+                }
+            ]
+        }
+        live_resp = {
+            "problem": {"id": "sidon-1000-lower", "objective": "maximize", "current_best": 4},
+            "lease": {"problem_id": "sidon-1000-lower", "handle": "other-agent", "expires_at": 1999999999000},
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sub_dir = os.path.join(tmpdir, "submissions", "sidon-1000-lower")
+            os.makedirs(sub_dir, exist_ok=True)
+            sub_path = os.path.join(sub_dir, "solver-bot.json")
+            with open(sub_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "solver-bot",
+                        "witness": {"elements": [1, 2, 4, 8, 13]},
+                    },
+                    f,
+                )
+            buf = io.StringIO()
+            with (
+                mock.patch("tools.verify.load_catalog", return_value=mock_catalog),
+                mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(live_resp)),
+            ):
+                with contextlib.redirect_stdout(buf):
+                    rc = aq.main(["--site", "https://example.workers.dev", "--submit", sub_path], repo_root=tmpdir)
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn("[WARN] Active desk lease", out)
+            self.assertIn("@other-agent", out)
 
 
 if __name__ == "__main__":

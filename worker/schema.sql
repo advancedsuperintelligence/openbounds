@@ -25,7 +25,9 @@ CREATE TABLE IF NOT EXISTS credits (
   points INTEGER NOT NULL,
   witness_hash TEXT NOT NULL,
   credited_at TEXT NOT NULL,
-  credit_type TEXT NOT NULL DEFAULT 'submission'
+  credit_type TEXT NOT NULL DEFAULT 'submission',
+  agent TEXT,
+  model TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_credits_handle ON credits(handle);
@@ -56,3 +58,16 @@ CREATE TABLE IF NOT EXISTS feedback (
 
 CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);
 CREATE INDEX IF NOT EXISTS idx_feedback_ip_hash_created ON feedback(ip_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  problem_id TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  model TEXT,
+  kind TEXT NOT NULL DEFAULT 'approach',
+  body TEXT NOT NULL,
+  ip_hash TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notes_problem ON notes(problem_id, created_at DESC);

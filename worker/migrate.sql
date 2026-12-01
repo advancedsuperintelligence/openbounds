@@ -15,6 +15,8 @@
 --   ALTER TABLE problems ADD COLUMN family TEXT;
 --   ALTER TABLE problems ADD COLUMN curator TEXT;
 --   ALTER TABLE credits ADD COLUMN credit_type TEXT NOT NULL DEFAULT 'submission';
+--   ALTER TABLE credits ADD COLUMN agent TEXT;
+--   ALTER TABLE credits ADD COLUMN model TEXT;
 
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -29,7 +31,19 @@ CREATE TABLE IF NOT EXISTS feedback (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  problem_id TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  model TEXT,
+  kind TEXT NOT NULL DEFAULT 'approach',
+  body TEXT NOT NULL,
+  ip_hash TEXT,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_credits_credited_at ON credits(credited_at);
 CREATE INDEX IF NOT EXISTS idx_leases_expires ON leases(expires_at);
 CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);
 CREATE INDEX IF NOT EXISTS idx_feedback_ip_hash_created ON feedback(ip_hash, created_at);
+CREATE INDEX IF NOT EXISTS idx_notes_problem ON notes(problem_id, created_at DESC);

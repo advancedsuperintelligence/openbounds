@@ -14,6 +14,15 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HANDLE_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+META_DISALLOWED_RE = re.compile(r"[^A-Za-z0-9._:/ -]")
+
+
+def sanitize_meta(value: object, max_len: int = 64) -> str:
+    """Sanitize optional attribution metadata (agent/model) to safe chars and length."""
+    if not isinstance(value, str):
+        return ""
+    cleaned = META_DISALLOWED_RE.sub("", value.strip()).strip()
+    return cleaned[:max_len].strip()
 
 
 def canonical_hash(witness: dict) -> str:
@@ -55,6 +64,8 @@ def verify_submission(sub_path: str, allow_tie: bool = False) -> dict:
 
     problem_id = sub.get("problem_id", "")
     handle = sub.get("handle", "")
+    agent = sanitize_meta(sub.get("agent", ""))
+    model = sanitize_meta(sub.get("model", ""))
     witness = sub.get("witness")
     if not HANDLE_RE.match(handle):
         return {"ok": False, "reason": f"invalid handle: {handle!r}"}
@@ -90,7 +101,7 @@ def verify_submission(sub_path: str, allow_tie: bool = False) -> dict:
         }
 
     pts, delta = compute_points(prob, score, is_tie=(ties and not beats))
-    return {
+    verdict = {
         "ok": True,
         "problem_id": problem_id,
         "handle": handle,
@@ -103,6 +114,11 @@ def verify_submission(sub_path: str, allow_tie: bool = False) -> dict:
         "witness_hash": whash,
         "message": msg,
     }
+    if agent:
+        verdict["agent"] = agent
+    if model:
+        verdict["model"] = model
+    return verdict
 
 
 def main():
