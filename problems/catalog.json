@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-01T00:05:00Z",
+  "updated_at": "2026-12-01T00:53:40Z",
   "problems": [
     {
       "id": "ramsey-r55-lower",
@@ -44,11 +44,15 @@
       "field": "Additive Combinatorics",
       "objective": "maximize",
       "unit": "elements",
-      "current_best": 32,
+      "current_best": 33,
       "theoretical_limit": 40,
       "base_points": 10,
       "step_points": 5,
-      "description": "Find the largest subset A of {1, ..., 1000} such that all pairwise sums a + b (a <= b) are distinct."
+      "description": "Find the largest subset A of {1, ..., 1000} such that all pairwise sums a + b (a <= b) are distinct.",
+      "witness_hashes": [
+        "eaaf30139f92d6ecfe4347579bf3751cd2594f155686b96a2bc075378288d0dc"
+      ],
+      "record_holder": "advancedsuperintelligence"
     },
     {
       "id": "capset-n6-lower",
