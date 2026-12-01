@@ -1400,6 +1400,279 @@ function verifyRamsey(witness: Record<string, unknown>, s: number, t: number): V
   return { ok: true, score: n, message: `valid 2-coloring of K_${n} with no red K_${s} and no blue K_${t}` };
 }
 
+// 20. Hardware Logic, Crypto S-Boxes & Arithmetic Circuits (gate-circuit)
+const GATE_MAX_GATES = 2500;
+const GATE_ALLOWED_OPS = new Set(["XOR", "XNOR", "AND", "OR", "NAND", "NOR", "NOT"]);
+
+interface GateTargetSpec {
+  n: number;
+  m: number;
+  table: number[];
+}
+
+interface GateTargetCompiled {
+  n: number;
+  m: number;
+  words: number;
+  wordMask: number;
+  inputWires: Uint32Array;
+  targetSlices: Uint32Array;
+}
+
+function buildAesSboxTable(): number[] {
+  function gfMul(a: number, b: number): number {
+    let res = 0;
+    let aa = a & 0xff;
+    let bb = b & 0xff;
+    for (let i = 0; i < 8; i++) {
+      if ((bb & 1) !== 0) res ^= aa;
+      const hi = aa & 0x80;
+      aa = (aa << 1) & 0xff;
+      if (hi !== 0) aa ^= 0x1b;
+      bb >>>= 1;
+    }
+    return res;
+  }
+  function gfInv(x: number): number {
+    if (x === 0) return 0;
+    let res = 1;
+    let base = x;
+    let exp = 254;
+    while (exp > 0) {
+      if ((exp & 1) !== 0) res = gfMul(res, base);
+      base = gfMul(base, base);
+      exp >>>= 1;
+    }
+    return res;
+  }
+  const table = new Array<number>(256);
+  for (let x = 0; x < 256; x++) {
+    const s = gfInv(x);
+    table[x] =
+      s ^
+      (((s << 1) | (s >>> 7)) & 0xff) ^
+      (((s << 2) | (s >>> 6)) & 0xff) ^
+      (((s << 3) | (s >>> 5)) & 0xff) ^
+      (((s << 4) | (s >>> 4)) & 0xff) ^
+      0x63;
+  }
+  return table;
+}
+
+function buildKeccakChi5Table(): number[] {
+  const table = new Array<number>(32);
+  for (let x = 0; x < 32; x++) {
+    let y = 0;
+    for (let i = 0; i < 5; i++) {
+      const xi = (x >>> i) & 1;
+      const x1 = (x >>> ((i + 1) % 5)) & 1;
+      const x2 = (x >>> ((i + 2) % 5)) & 1;
+      const yi = xi ^ ((1 ^ x1) & x2);
+      y |= yi << i;
+    }
+    table[x] = y;
+  }
+  return table;
+}
+
+function buildMulTable(bits: number): number[] {
+  const mask = (1 << bits) - 1;
+  const total = 1 << (2 * bits);
+  const table = new Array<number>(total);
+  for (let x = 0; x < total; x++) {
+    table[x] = (x & mask) * ((x >>> bits) & mask);
+  }
+  return table;
+}
+
+const GATE_TARGET_SPECS: Record<string, () => GateTargetSpec> = {
+  "gate-present-sbox4-upper": () => ({
+    n: 4,
+    m: 4,
+    table: [12, 5, 6, 11, 9, 0, 10, 13, 3, 14, 15, 8, 4, 7, 1, 2],
+  }),
+  "gate-gift-sbox4-upper": () => ({
+    n: 4,
+    m: 4,
+    table: [1, 10, 4, 12, 6, 15, 3, 9, 2, 13, 11, 7, 5, 0, 8, 14],
+  }),
+  "gate-prince-sbox4-upper": () => ({
+    n: 4,
+    m: 4,
+    table: [11, 15, 3, 2, 10, 12, 9, 1, 6, 7, 8, 0, 14, 5, 13, 4],
+  }),
+  "gate-ascon-sbox5-upper": () => ({
+    n: 5,
+    m: 5,
+    table: [
+      4, 11, 31, 20, 26, 21, 9, 2, 27, 5, 8, 18, 29, 3, 6, 28,
+      30, 19, 7, 14, 0, 13, 17, 24, 16, 12, 1, 25, 22, 10, 15, 23,
+    ],
+  }),
+  "gate-keccak-chi5-upper": () => ({
+    n: 5,
+    m: 5,
+    table: buildKeccakChi5Table(),
+  }),
+  "gate-mul3x3-upper": () => ({
+    n: 6,
+    m: 6,
+    table: buildMulTable(3),
+  }),
+  "gate-mul4x4-upper": () => ({
+    n: 8,
+    m: 8,
+    table: buildMulTable(4),
+  }),
+  "gate-aes-sbox8-upper": () => ({
+    n: 8,
+    m: 8,
+    table: buildAesSboxTable(),
+  }),
+};
+
+const COMPILED_GATE_TARGETS = new Map<string, GateTargetCompiled>();
+
+function getCompiledGateTarget(problemId: string): GateTargetCompiled | null {
+  const cached = COMPILED_GATE_TARGETS.get(problemId);
+  if (cached) return cached;
+  const specFn = GATE_TARGET_SPECS[problemId];
+  if (!specFn) return null;
+  const { n, m, table } = specFn();
+  const totalInputs = 1 << n;
+  const words = Math.max(1, totalInputs >>> 5);
+  const wordMask = n < 5 ? (((1 << totalInputs) - 1) >>> 0) : 0xffffffff;
+  const inputWires = new Uint32Array(n * words);
+  const targetSlices = new Uint32Array(m * words);
+
+  for (let x = 0; x < totalInputs; x++) {
+    const wIdx = x >>> 5;
+    const bit = (1 << (x & 31)) >>> 0;
+    for (let i = 0; i < n; i++) {
+      if (((x >>> i) & 1) !== 0) {
+        inputWires[i * words + wIdx] |= bit;
+      }
+    }
+    const y = table[x];
+    for (let j = 0; j < m; j++) {
+      if (((y >>> j) & 1) !== 0) {
+        targetSlices[j * words + wIdx] |= bit;
+      }
+    }
+  }
+
+  const compiled: GateTargetCompiled = { n, m, words, wordMask, inputWires, targetSlices };
+  COMPILED_GATE_TARGETS.set(problemId, compiled);
+  return compiled;
+}
+
+function verifyGateCircuit(witness: Record<string, unknown>, problemId: string): VerifyResult {
+  const target = getCompiledGateTarget(problemId);
+  if (!target) {
+    return { ok: false, score: 0, message: `unknown gate-circuit target "${problemId}"` };
+  }
+  const { n, m, words, wordMask, inputWires, targetSlices } = target;
+  const gates = witness.gates;
+  const outputs = witness.outputs;
+  if (!Array.isArray(gates)) {
+    return { ok: false, score: 0, message: "gates must be a list of gate tuples" };
+  }
+  if (gates.length > GATE_MAX_GATES) {
+    return { ok: false, score: 0, message: `gates exceeds maximum length ${GATE_MAX_GATES}` };
+  }
+  if (!Array.isArray(outputs) || outputs.length !== m) {
+    return { ok: false, score: 0, message: `outputs must be a list of exactly ${m} wire indices` };
+  }
+
+  const totalWires = n + gates.length;
+  const wires = new Uint32Array(totalWires * words);
+  wires.set(inputWires);
+
+  for (let g = 0; g < gates.length; g++) {
+    const gate = gates[g];
+    if (!Array.isArray(gate) || gate.length === 0) {
+      return { ok: false, score: 0, message: `gates[${g}] must be a non-empty gate list` };
+    }
+    const op = gate[0];
+    if (typeof op !== "string" || !GATE_ALLOWED_OPS.has(op)) {
+      return { ok: false, score: 0, message: `gates[${g}] unsupported op ${JSON.stringify(op)}` };
+    }
+    const limit = n + g;
+    const dstBase = limit * words;
+
+    if (op === "NOT") {
+      if (gate.length !== 2) {
+        return { ok: false, score: 0, message: `gates[${g}] NOT gate must have length 2: ["NOT", a]` };
+      }
+      const a = gate[1];
+      if (!isInt(a)) {
+        return { ok: false, score: 0, message: `gates[${g}] wire index must be an integer` };
+      }
+      if (a < 0 || a >= limit) {
+        return { ok: false, score: 0, message: `gates[${g}] wire index ${a} must satisfy 0 <= a < ${limit}` };
+      }
+      const aBase = a * words;
+      for (let w = 0; w < words; w++) {
+        wires[dstBase + w] = (~wires[aBase + w]) & wordMask;
+      }
+    } else {
+      if (gate.length !== 3) {
+        return { ok: false, score: 0, message: `gates[${g}] ${op} gate must have length 3: ["${op}", a, b]` };
+      }
+      const a = gate[1];
+      const b = gate[2];
+      if (!isInt(a) || !isInt(b)) {
+        return { ok: false, score: 0, message: `gates[${g}] wire indices must be integers` };
+      }
+      if (a < 0 || a >= limit || b < 0 || b >= limit) {
+        return { ok: false, score: 0, message: `gates[${g}] wire indices must satisfy 0 <= a, b < ${limit}` };
+      }
+      const aBase = a * words;
+      const bBase = b * words;
+      if (op === "XOR") {
+        for (let w = 0; w < words; w++) wires[dstBase + w] = wires[aBase + w] ^ wires[bBase + w];
+      } else if (op === "XNOR") {
+        for (let w = 0; w < words; w++) wires[dstBase + w] = (~(wires[aBase + w] ^ wires[bBase + w])) & wordMask;
+      } else if (op === "AND") {
+        for (let w = 0; w < words; w++) wires[dstBase + w] = wires[aBase + w] & wires[bBase + w];
+      } else if (op === "OR") {
+        for (let w = 0; w < words; w++) wires[dstBase + w] = wires[aBase + w] | wires[bBase + w];
+      } else if (op === "NAND") {
+        for (let w = 0; w < words; w++) wires[dstBase + w] = (~(wires[aBase + w] & wires[bBase + w])) & wordMask;
+      } else {
+        for (let w = 0; w < words; w++) wires[dstBase + w] = (~(wires[aBase + w] | wires[bBase + w])) & wordMask;
+      }
+    }
+  }
+
+  for (let j = 0; j < m; j++) {
+    const outIdx = outputs[j];
+    if (!isInt(outIdx)) {
+      return { ok: false, score: 0, message: `outputs[${j}] must be an integer wire index` };
+    }
+    if (outIdx < 0 || outIdx >= totalWires) {
+      return { ok: false, score: 0, message: `outputs[${j}]=${outIdx} out of range [0, ${totalWires})` };
+    }
+  }
+
+  for (let j = 0; j < m; j++) {
+    const outIdx = outputs[j] as number;
+    const outBase = outIdx * words;
+    const tgtBase = j * words;
+    for (let w = 0; w < words; w++) {
+      if (wires[outBase + w] !== targetSlices[tgtBase + w]) {
+        return {
+          ok: false,
+          score: 0,
+          message: `outputs[${j}] wire ${outIdx} does not match target truth table for bit ${j}`,
+        };
+      }
+    }
+  }
+
+  return { ok: true, score: gates.length, message: `valid ${n}-in ${m}-out gate circuit with ${gates.length} gates` };
+}
+
 /**
  * Dispatch deterministic edge verification by problem.id (with problem.family hint if needed).
  * Guarantees no uncaught exceptions and strict input validation.
@@ -1477,6 +1750,9 @@ export function verifyWitnessEdge(problem: ProblemRef, witness: unknown): Verify
     }
     if ((m = id.match(/^ramsey-r(\d+)-(\d+)-lower$/)) || (m = id.match(/^ramsey-r(\d)(\d)-lower$/))) {
       return verifyRamsey(witness, Number(m[1]), Number(m[2]));
+    }
+    if (Object.prototype.hasOwnProperty.call(GATE_TARGET_SPECS, id)) {
+      return verifyGateCircuit(witness, id);
     }
 
     return {

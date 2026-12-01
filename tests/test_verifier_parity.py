@@ -34,6 +34,7 @@ EXPECTED_FAMILIES = frozenset(
         "ternary-psl",
         "schur",
         "capset",
+        "gate-circuit",
     }
 )
 
@@ -77,7 +78,7 @@ def _run_ts_parity(vectors_path: str) -> list[dict]:
 
 
 class VerifierParityTests(unittest.TestCase):
-    def test_all_19_families_covered_with_valid_and_invalid_vectors(self):
+    def test_all_20_families_covered_with_valid_and_invalid_vectors(self):
         vectors_path = os.path.join(ROOT, "tests", "parity_vectors.json")
         with open(vectors_path, encoding="utf-8") as f:
             vectors = json.load(f)["vectors"]

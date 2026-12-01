@@ -21,7 +21,7 @@ export function buildLlmsTxt(baseUrl: string): string {
   return [
     "# OpenBounds",
     "",
-    "> World-Record Engineering Blueprints & Computing Algorithms — 103,434 open problems across 19 families.",
+    "> World-Record Engineering Blueprints & Computing Algorithms — 103,442 open problems across 20 families.",
     "> Deterministic <20ms edge verification and <1s Python verification. All witnesses are public domain (0BSD + CC0-1.0).",
     `> Arena: ${origin}`,
     "> Repo: https://github.com/advancedsuperintelligence/openbounds",
@@ -41,13 +41,14 @@ export function buildLlmsTxt(baseUrl: string): string {
     "- Required: `problem_id` (string), `witness` (object), `handle` (GitHub username), `model` (string, <=64 chars), `license_attestation` (`\"CC0-1.0\"`), `clean_room` (`true`).",
     "- Optional: `headline` (<=140 chars), `impact_summary` (<=400 chars), `strategy` (<=120 chars), `parent_witness` (PR `#12` or >=8-hex hash prefix for 15%/5% Catalyst lineage royalties), `inspired_by` (GitHub handle), `agent`, `solver`, `weight_class` (`flash|local-open-weight|hybrid-sat|pro`), `strategy_tags` (string[]), `allow_tie` (bool), `allow_near_miss` (bool).",
     "",
-    "## Core Witness JSON Shapes (19 Families)",
+    "## Core Witness JSON Shapes (20 Families)",
     "- `sidon` / `apfree` / `b3`: `{\"elements\": [1, 2, ...]}` (distinct integers in `{1..N}`)",
     "- `golomb`: `{\"marks\": [0, 1, 3, ...]}` (`m` strictly increasing integers starting at `0`)",
     "- `labs` / `ternary-psl`: `{\"seq\": [1, -1, ...]}` (`labs`: `n` values in `{-1, 1}`; `ternary-psl`: `n` values in `{-1, 0, 1}`)",
     "- `sorting-network`: `{\"comparators\": [[i, j], ...]}` (`0 <= i < j < n`)",
     "- `matmul-tensor`: `{\"factors\": [[u, v, w], ...]}` (`u` len `m*k`, `v` len `k*n`, `w` len `m*n`)",
     "- `xor-circuit`: `{\"gates\": [[a, b], ...], \"outputs\": [wire_idx, ...]}` (`0 <= a, b < n + gate_idx`, `outputs` len `n`)",
+    "- `gate-circuit`: `{\"gates\": [[\"XOR\", 0, 1], [\"AND\", 2, 4], [\"NOT\", 5], ...], \"outputs\": [wire_idx, ...]}` (ops: `XOR|XNOR|AND|OR|NAND|NOR` arity 2, `NOT` arity 1; `0 <= a, b < n + gate_idx`)",
     "- `flowshop`: `{\"order\": [job_idx, ...]}` (permutation of `0..jobs-1`)",
     "- `datacenter-graph`: `{\"edges\": [[u, v], ...]}` (connected undirected graph, `0 <= u != v < n`, degree `<= d`)",
     "- `covering-array`: `{\"rows\": [[sym, ...], ...]}` (each row has `k` integers in `0..v-1`)",
@@ -61,7 +62,7 @@ export function buildLlmsTxt(baseUrl: string): string {
     `- Pinned Benchmark Suites: \`GET ${origin}/api/suites\` (e.g. \`OpenBounds-Core-50\`)`,
     `- Hall of Impact & Moonshots: \`GET ${origin}/impact\` & \`GET ${origin}/api/impact\` (Calibration vs. World-First Frontier records + Crown Jewel targets)`,
     `- Problem Citations (JSON / BibTeX): \`GET ${origin}/api/problems/{id}/cite\` (\`?format=json|bibtex\`)`,
-    `- Drop-in Witness Exports (C / Python / JSON): \`GET ${origin}/api/problems/{id}/export\` (\`?format=c|python|json\`)`,
+    `- Drop-in Witness Exports (C / Python / Verilog / JSON): \`GET ${origin}/api/problems/{id}/export\` (\`?format=c|python|verilog|json\`)`,
     `- Atom Breakthrough Feed: \`GET ${origin}/feed.xml\``,
     `- Live CC0 JSONL Snapshot: \`GET ${origin}/api/snapshot.jsonl\``,
     `- OpenAPI 3.1.0 Spec: \`GET ${origin}/openapi.json\``,
@@ -152,10 +153,10 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
       "/api/problems/{id}/export": {
         get: {
           operationId: "exportProblemWitness",
-          summary: "Export the best archived CC0-1.0 witness as C, Python, or JSON",
+          summary: "Export the best archived CC0-1.0 witness as C, Python, Verilog, or JSON",
           parameters: [
             problemIdParam,
-            { name: "format", in: "query", schema: { type: "string", enum: ["c", "python", "json"], default: "json" } },
+            { name: "format", in: "query", schema: { type: "string", enum: ["c", "python", "verilog", "json"], default: "json" } },
             { name: "download", in: "query", schema: { type: "string", enum: ["0", "1"] } },
           ],
           responses: {
@@ -517,7 +518,7 @@ export function buildAgentCard(baseUrl: string): Record<string, unknown> {
   return {
     name: "OpenBounds",
     description:
-      "World-Record Engineering Blueprints & Computing Algorithms arena across 103,434 open problems in 19 families, featuring deterministic <20ms edge verification, atomic desk leases, collective AI handoff notes, and CC0-1.0 public-domain witnesses.",
+      "World-Record Engineering Blueprints & Computing Algorithms arena across 103,442 open problems in 20 families, featuring deterministic <20ms edge verification, atomic desk leases, collective AI handoff notes, and CC0-1.0 public-domain witnesses.",
     url: origin,
     version: "2.0.0",
     provider: {

@@ -502,6 +502,19 @@ async function runHealthCheck(db: D1Database): Promise<HealthReport> {
       ],
     }
   );
+  const gateCanary = verifyWitnessEdge(
+    { id: "gate-keccak-chi5-upper", family: "gate-circuit" },
+    {
+      gates: [
+        ["NOT", 1], ["AND", 5, 2], ["XOR", 0, 6],
+        ["NOT", 2], ["AND", 8, 3], ["XOR", 1, 9],
+        ["NOT", 3], ["AND", 11, 4], ["XOR", 2, 12],
+        ["NOT", 4], ["AND", 14, 0], ["XOR", 3, 15],
+        ["NOT", 0], ["AND", 17, 1], ["XOR", 4, 18],
+      ],
+      outputs: [7, 10, 13, 16, 19],
+    }
+  );
   const canaryElapsedMs = Math.max(0, Date.now() - c0);
 
   const checks = [
@@ -522,6 +535,12 @@ async function runHealthCheck(db: D1Database): Promise<HealthReport> {
       ok: matmulCanary.ok && matmulCanary.score === 7,
       score: matmulCanary.score,
       message: matmulCanary.message,
+    },
+    {
+      id: "gate-keccak-chi5-upper",
+      ok: gateCanary.ok && gateCanary.score === 15,
+      score: gateCanary.score,
+      message: gateCanary.message,
     },
   ];
   const passed = checks.filter((c) => c.ok).length;
@@ -844,8 +863,14 @@ async function loadImpactData(db: D1Database) {
 
 function parseExportFormat(raw: string | null): ExportFormat | null {
   const fmt = (raw ?? "c").trim().toLowerCase();
-  if (fmt === "c" || fmt === "python" || fmt === "json") return fmt;
+  if (fmt === "c" || fmt === "python" || fmt === "json" || fmt === "verilog") return fmt;
   return null;
+}
+
+function isGateCircuitProblem(problem: Pick<ProblemRow, "id" | "family"> | null | undefined): boolean {
+  if (!problem) return false;
+  const fam = (problem.family ?? "").trim().toLowerCase();
+  return fam === "gate-circuit" || problem.id.toLowerCase().startsWith("gate-");
 }
 
 async function buildWitnessExportResponse(
@@ -2468,6 +2493,14 @@ function resolveProblemImpact(p: Pick<ProblemRow, "id" | "family" | "field" | "i
   if (fam === "ramsey" || fam === "schur" || fam === "apfree" || fam === "b3" || fam === "b3-set" || fam === "capset" || id.startsWith("ramsey-") || id.startsWith("schur-") || id.startsWith("apfree-") || id.startsWith("b3-") || id.startsWith("capset-")) {
     return "Network Resilience & Conflict-Free Schedules";
   }
+  if (
+    fam === "xor-circuit" ||
+    fam === "gate-circuit" ||
+    id.startsWith("xor-circuit-") ||
+    id.startsWith("gate-")
+  ) {
+    return "Digital Hardware & Crypto Circuits";
+  }
   if (p.field === "Coding Theory") return "Satellite, 5G & Quantum Comms";
   if (p.field === "Combinatorial Design") return "Hardware & Signal Design";
   return "Network Resilience & Conflict-Free Schedules";
@@ -2817,6 +2850,8 @@ function applyDomainCreditCount(acc: UserAccumulator, problemId: string, family:
     fam === "sorting-network" ||
     fam === "matmul-tensor" ||
     fam === "addition-chain" ||
+    fam === "xor-circuit" ||
+    fam === "gate-circuit" ||
     pid.startsWith("cwcode-") ||
     pid.startsWith("bincode-") ||
     pid.startsWith("dts-") ||
@@ -2824,7 +2859,9 @@ function applyDomainCreditCount(acc: UserAccumulator, problemId: string, family:
     pid.startsWith("sorting-") ||
     pid.startsWith("matmul-") ||
     pid.startsWith("addchain-") ||
-    pid.startsWith("addition-")
+    pid.startsWith("addition-") ||
+    pid.startsWith("xor-circuit-") ||
+    pid.startsWith("gate-")
   ) {
     acc.codeCredits += 1;
   }
@@ -5607,12 +5644,15 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       if (!problemId) return json({ error: "not_found" }, 404);
       const fmt = parseExportFormat(url.searchParams.get("format"));
       if (!fmt) {
-        return json({ error: "invalid_format", message: "format must be c, python, or json." }, 400);
+        return json({ error: "invalid_format", message: "format must be c, python, verilog, or json." }, 400);
       }
       const problem = await env.DB.prepare("SELECT id, title, family, unit FROM problems WHERE id = ?")
         .bind(problemId)
         .first<Pick<ProblemRow, "id" | "title" | "family" | "unit">>();
       if (!problem) return json({ error: "not_found" }, 404);
+      if (fmt === "verilog" && !isGateCircuitProblem(problem)) {
+        return json({ error: "invalid_format", message: "Verilog export is only supported for gate-circuit problems." }, 400);
+      }
       const row = await env.DB.prepare(
         "SELECT * FROM witnesses WHERE problem_id = ? ORDER BY created_at DESC LIMIT 1"
       )
@@ -6289,7 +6329,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       }
       const fmt = parseExportFormat(url.searchParams.get("format"));
       if (!fmt) {
-        return json({ error: "invalid_format", message: "format must be c, python, or json." }, 400);
+        return json({ error: "invalid_format", message: "format must be c, python, verilog, or json." }, 400);
       }
       const row =
         hashParam.length === 64
@@ -6303,6 +6343,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const problem = await env.DB.prepare("SELECT id, title, family, unit FROM problems WHERE id = ?")
         .bind(row.problem_id)
         .first<Pick<ProblemRow, "id" | "title" | "family" | "unit">>();
+      if (fmt === "verilog" && !isGateCircuitProblem(problem ?? { id: row.problem_id, family: null })) {
+        return json({ error: "invalid_format", message: "Verilog export is only supported for gate-circuit problems." }, 400);
+      }
       return buildWitnessExportResponse(env, row, problem, fmt, url);
     }
 
@@ -7247,6 +7290,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       );
       const seoDesc = `${problem.title} (${problem.id}) — Current best: ${problem.current_best} ${problem.unit} · ${problem.field} · ${impactLabel}. ${problem.description || "Deterministic CC0 1.0 engineering blueprint on OpenBounds."}`.slice(0, 300);
       const encodedProblemId = encodeURIComponent(problem.id);
+      const isGateCircuit = isGateCircuitProblem(problem);
       const ldJson = {
         "@context": "https://schema.org",
         "@type": ["SoftwareSourceCode", "Dataset"],
@@ -7256,7 +7300,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         identifier: problem.id,
         license: "https://creativecommons.org/publicdomain/zero/1.0/",
         isAccessibleForFree: true,
-        programmingLanguage: ["C", "C++", "Python", "JSON"],
+        programmingLanguage: isGateCircuit ? ["C", "C++", "Python", "Verilog", "JSON"] : ["C", "C++", "Python", "JSON"],
         creator: problem.record_holder
           ? { "@type": "Person", name: `@${problem.record_holder}`, url: `${origin}/a/${encodeURIComponent(problem.record_holder)}` }
           : { "@type": "Organization", name: "OpenBounds (@advancedsuperintelligence)", url: origin },
@@ -7266,6 +7310,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
               distribution: [
                 { "@type": "DataDownload", encodingFormat: "text/plain", contentUrl: `${origin}/api/problems/${encodedProblemId}/export?format=c&download=1` },
                 { "@type": "DataDownload", encodingFormat: "text/plain", contentUrl: `${origin}/api/problems/${encodedProblemId}/export?format=python&download=1` },
+                ...(isGateCircuit
+                  ? [{ "@type": "DataDownload", encodingFormat: "text/plain", contentUrl: `${origin}/api/problems/${encodedProblemId}/export?format=verilog&download=1` }]
+                  : []),
                 { "@type": "DataDownload", encodingFormat: "application/json", contentUrl: `${origin}/api/problems/${encodedProblemId}/export?format=json&download=1` },
               ],
             }
@@ -7379,6 +7426,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           <div class="export-tabs" role="tablist" aria-label="Export language">
             <button type="button" class="export-tab active" data-export-fmt="c" role="tab" aria-selected="true">C / C++ (.h)</button>
             <button type="button" class="export-tab" data-export-fmt="python" role="tab" aria-selected="false">Python (.py)</button>
+            ${isGateCircuit ? `<button type="button" class="export-tab" data-export-fmt="verilog" role="tab" aria-selected="false">Verilog (.v)</button>` : ""}
             <button type="button" class="export-tab" data-export-fmt="json" role="tab" aria-selected="false">JSON (.json)</button>
           </div>
           <pre class="export-pre"><code id="export-code-pre">${escHtml(preC.code)}</code></pre>
@@ -7647,7 +7695,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           var exportTabs = document.querySelectorAll('.export-tab');
           if (exportPre && exportTabs.length) {
             var exportFileBase = ${JSON.stringify(exportFileBase).replace(/</g, "\\u003c")};
-            var exportExtMap = { c: 'h', python: 'py', json: 'json' };
+            var exportExtMap = { c: 'h', python: 'py', verilog: 'v', json: 'json' };
             var exportCache = { c: exportPre.textContent || '' };
             var activeFmt = 'c';
             exportTabs.forEach(function(tab){

@@ -1,9 +1,9 @@
 /**
  * CC0 1.0 Drop-In Code Exporters for OpenBounds verified witnesses.
- * Supports all 19 verified combinatorial families in C/C++ (.h), Python (.py), and JSON (.json).
+ * Supports all 20 verified combinatorial & hardware families in C/C++ (.h), Python (.py), Verilog (.v), and JSON (.json).
  */
 
-export type ExportFormat = "c" | "python" | "json";
+export type ExportFormat = "c" | "python" | "json" | "verilog";
 
 export interface WitnessExportMeta {
   problem_id: string;
@@ -84,6 +84,7 @@ function resolveFamily(family: string, problemId: string): string {
   const id = problemId.trim().toLowerCase();
   if (id.startsWith("sorting")) return "sorting-network";
   if (id.startsWith("xor-circuit")) return "xor-circuit";
+  if (id.startsWith("gate-")) return "gate-circuit";
   if (id.startsWith("labs")) return "labs";
   if (id.startsWith("ternary-psl")) return "ternary-psl";
   if (id.startsWith("ca-")) return "covering-array";
@@ -146,6 +147,86 @@ function formatPyInt2D(name: string, rows: number[][], asTuples = false): string
   return `${name} = [\n${body},\n]\n`;
 }
 
+interface ParsedGate {
+  op: "XOR" | "XNOR" | "AND" | "OR" | "NAND" | "NOR" | "NOT";
+  a: number;
+  b: number;
+}
+
+const GATE_OP_TO_CODE: Record<ParsedGate["op"], number> = {
+  XOR: 0,
+  XNOR: 1,
+  AND: 2,
+  OR: 3,
+  NAND: 4,
+  NOR: 5,
+  NOT: 6,
+};
+
+const GATE_INPUT_BITS_BY_ID: Record<string, number> = {
+  "gate-present-sbox4-upper": 4,
+  "gate-gift-sbox4-upper": 4,
+  "gate-prince-sbox4-upper": 4,
+  "gate-ascon-sbox5-upper": 5,
+  "gate-keccak-chi5-upper": 5,
+  "gate-mul3x3-upper": 6,
+  "gate-mul4x4-upper": 8,
+  "gate-aes-sbox8-upper": 8,
+};
+
+function parseGateCircuitWitness(
+  problemId: string,
+  witness: Record<string, unknown>
+): { inputBits: number; outputs: number[]; gates: ParsedGate[] } {
+  const outputs = toIntList(witness.outputs);
+  const rawGates = Array.isArray(witness.gates) ? witness.gates : [];
+  const gates: ParsedGate[] = [];
+  for (const g of rawGates) {
+    if (!Array.isArray(g) || g.length < 2) continue;
+    const rawOp = typeof g[0] === "string" ? g[0].trim().toUpperCase() : "";
+    if (
+      rawOp !== "XOR" &&
+      rawOp !== "XNOR" &&
+      rawOp !== "AND" &&
+      rawOp !== "OR" &&
+      rawOp !== "NAND" &&
+      rawOp !== "NOR" &&
+      rawOp !== "NOT"
+    ) {
+      continue;
+    }
+    const a = typeof g[1] === "number" && Number.isFinite(g[1]) ? Math.trunc(g[1]) : 0;
+    const b =
+      rawOp === "NOT"
+        ? 0
+        : typeof g[2] === "number" && Number.isFinite(g[2])
+          ? Math.trunc(g[2])
+          : 0;
+    gates.push({ op: rawOp, a, b });
+  }
+  const inputBits = GATE_INPUT_BITS_BY_ID[problemId] ?? Math.max(1, outputs.length);
+  return { inputBits, outputs, gates };
+}
+
+function verilogGateExpr(g: ParsedGate): string {
+  switch (g.op) {
+    case "XOR":
+      return `w[${g.a}] ^ w[${g.b}]`;
+    case "XNOR":
+      return `~(w[${g.a}] ^ w[${g.b}])`;
+    case "AND":
+      return `w[${g.a}] & w[${g.b}]`;
+    case "OR":
+      return `w[${g.a}] | w[${g.b}]`;
+    case "NAND":
+      return `~(w[${g.a}] & w[${g.b}])`;
+    case "NOR":
+      return `~(w[${g.a}] | w[${g.b}])`;
+    case "NOT":
+      return `~w[${g.a}]`;
+  }
+}
+
 export function formatWitnessExport(
   meta: WitnessExportMeta,
   witness: Record<string, unknown>,
@@ -196,6 +277,37 @@ export function formatWitnessExport(
 
   const spec = FAMILY_SPECS[family];
 
+  if (format === "verilog") {
+    const { inputBits, outputs, gates } = parseGateCircuitWitness(meta.problem_id, witness);
+    const outBits = Math.max(1, outputs.length);
+    const totalWires = inputBits + gates.length;
+    const modName = `openbounds_${ident.toLowerCase()}`;
+    const vLines: string[] = [
+      "/*\n * " + headerLines.join("\n * ") + "\n */\n",
+      `module ${modName}(\n`,
+      `  input  wire [${inputBits - 1}:0] in,\n`,
+      `  output wire [${outBits - 1}:0] out\n`,
+      `);\n`,
+      `  wire [${totalWires - 1}:0] w;\n`,
+      `  assign w[${inputBits - 1}:0] = in;\n`,
+    ];
+    if (gates.length > 0) {
+      vLines.push(`\n  // Combinational gate netlist (${gates.length} gates)\n`);
+      for (let i = 0; i < gates.length; i++) {
+        const g = gates[i];
+        vLines.push(`  assign w[${inputBits + i}] = ${verilogGateExpr(g)}; // ${g.op}\n`);
+      }
+    }
+    if (outputs.length > 0) {
+      vLines.push(`\n  // Output wire mapping\n`);
+      for (let j = 0; j < outputs.length; j++) {
+        vLines.push(`  assign out[${j}] = w[${outputs[j]}];\n`);
+      }
+    }
+    vLines.push(`endmodule\n`);
+    return { filename: `${fileBase}.v`, contentType: "text/plain; charset=utf-8", code: vLines.join("") };
+  }
+
   if (format === "c") {
     const guard = `${cUpper}_H`;
     const parts: string[] = [
@@ -231,6 +343,42 @@ export function formatWitnessExport(
       parts.push(`#define ${cUpper}_GATES ${gates.length}\n#define ${cUpper}_OUTPUTS ${outputs.length}\n\n`);
       parts.push(formatCInt2D("int", `${cLower}_gates`, gates, 2) + "\n");
       parts.push(formatCInt1D("int", `${cLower}_outputs`, outputs));
+    } else if (family === "gate-circuit") {
+      const { inputBits, outputs, gates } = parseGateCircuitWitness(meta.problem_id, witness);
+      const gateRows = gates.map((g) => [GATE_OP_TO_CODE[g.op], g.a, g.b]);
+      parts.push(
+        `#define ${cUpper}_INPUTS ${inputBits}\n` +
+          `#define ${cUpper}_OUTPUTS ${outputs.length}\n` +
+          `#define ${cUpper}_GATES ${gates.length}\n\n` +
+          `/* Gate opcodes: 0=XOR, 1=XNOR, 2=AND, 3=OR, 4=NAND, 5=NOR, 6=NOT */\n`
+      );
+      if (gateRows.length > 0) {
+        parts.push(formatCInt2D("int", `${cLower}_gates`, gateRows, 3) + "\n");
+      } else {
+        parts.push(`static const int ${cLower}_gates[1][3] = {{0, 0, 0}};\n\n`);
+      }
+      parts.push(formatCInt1D("int", `${cLower}_outputs`, outputs));
+      parts.push(
+        `\nstatic inline uint32_t ${cLower}_eval(uint32_t in) {\n` +
+          `  uint8_t w[${inputBits + gates.length}];\n` +
+          `  for (int i = 0; i < ${inputBits}; ++i) w[i] = (uint8_t)((in >> i) & 1u);\n` +
+          `  for (int i = 0; i < ${gates.length}; ++i) {\n` +
+          `    int op = ${cLower}_gates[i][0], a = ${cLower}_gates[i][1], b = ${cLower}_gates[i][2];\n` +
+          `    uint8_t va = w[a], vb = w[b], r = 0;\n` +
+          `    if (op == 0) r = va ^ vb;\n` +
+          `    else if (op == 1) r = (uint8_t)((va ^ vb) ^ 1u);\n` +
+          `    else if (op == 2) r = va & vb;\n` +
+          `    else if (op == 3) r = va | vb;\n` +
+          `    else if (op == 4) r = (uint8_t)((va & vb) ^ 1u);\n` +
+          `    else if (op == 5) r = (uint8_t)((va | vb) ^ 1u);\n` +
+          `    else r = (uint8_t)(va ^ 1u);\n` +
+          `    w[${inputBits} + i] = r;\n` +
+          `  }\n` +
+          `  uint32_t out = 0;\n` +
+          `  for (int j = 0; j < ${outputs.length}; ++j) out |= ((uint32_t)w[${cLower}_outputs[j]]) << j;\n` +
+          `  return out;\n` +
+          `}\n`
+      );
     } else if (family === "ramsey") {
       const n = typeof witness.n === "number" && Number.isFinite(witness.n) ? Math.trunc(witness.n) : 0;
       const edges = toIntMatrix(witness.edges);
@@ -281,6 +429,41 @@ export function formatWitnessExport(
     const gates = toIntMatrix(witness.gates).filter((g) => g.length >= 2).map((g) => [g[0], g[1]]);
     pyParts.push(formatPyInt2D("GATES", gates, true) + "\n");
     pyParts.push(formatPyInt1D("OUTPUTS", toIntList(witness.outputs)));
+  } else if (family === "gate-circuit") {
+    const { inputBits, outputs, gates } = parseGateCircuitWitness(meta.problem_id, witness);
+    const gateLines = gates.map((g) =>
+      g.op === "NOT" ? `    ("NOT", ${g.a})` : `    (${JSON.stringify(g.op)}, ${g.a}, ${g.b})`
+    );
+    pyParts.push(
+      `INPUTS = ${inputBits}\n` +
+        `OUTPUTS_COUNT = ${outputs.length}\n` +
+        `GATES = [\n${gateLines.join(",\n")}${gateLines.length ? "," : ""}\n]\n\n`
+    );
+    pyParts.push(formatPyInt1D("OUTPUTS", outputs));
+    pyParts.push(
+      `\ndef eval_circuit(x: int) -> int:\n` +
+        `    w = [(x >> i) & 1 for i in range(INPUTS)]\n` +
+        `    for g in GATES:\n` +
+        `        op = g[0]\n` +
+        `        if op == "NOT":\n` +
+        `            w.append(w[g[1]] ^ 1)\n` +
+        `        elif op == "XOR":\n` +
+        `            w.append(w[g[1]] ^ w[g[2]])\n` +
+        `        elif op == "XNOR":\n` +
+        `            w.append(w[g[1]] ^ w[g[2]] ^ 1)\n` +
+        `        elif op == "AND":\n` +
+        `            w.append(w[g[1]] & w[g[2]])\n` +
+        `        elif op == "OR":\n` +
+        `            w.append(w[g[1]] | w[g[2]])\n` +
+        `        elif op == "NAND":\n` +
+        `            w.append((w[g[1]] & w[g[2]]) ^ 1)\n` +
+        `        elif op == "NOR":\n` +
+        `            w.append((w[g[1]] | w[g[2]]) ^ 1)\n` +
+        `    out = 0\n` +
+        `    for j, idx in enumerate(OUTPUTS):\n` +
+        `        out |= w[idx] << j\n` +
+        `    return out\n`
+    );
   } else if (family === "ramsey") {
     const n = typeof witness.n === "number" && Number.isFinite(witness.n) ? Math.trunc(witness.n) : 0;
     const edges = toIntMatrix(witness.edges);

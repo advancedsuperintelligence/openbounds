@@ -650,6 +650,71 @@ class VerifierTests(unittest.TestCase):
             }:
                 self.assertEqual(v(None)[0], False)
 
+    def test_gate_circuit_all_8_targets_and_validation(self):
+        from verifiers import gate_circuit
+
+        def synth_circuit(n: int, m: int, table: tuple[int, ...]) -> dict:
+            gates: list[list[object]] = []
+            for i in range(n):
+                gates.append(["NOT", i])
+            layer = [n + (n - 1), n - 1]
+            for b in range(n - 2, -1, -1):
+                next_layer = []
+                pos_w = b
+                neg_w = n + b
+                for prefix_w in layer:
+                    gates.append(["AND", prefix_w, neg_w])
+                    next_layer.append(n + len(gates) - 1)
+                    gates.append(["AND", prefix_w, pos_w])
+                    next_layer.append(n + len(gates) - 1)
+                layer = next_layer
+            gates.append(["XOR", 0, 0])
+            zero_w = n + len(gates) - 1
+            outputs: list[int] = []
+            for j in range(m):
+                minterms = [layer[x] for x in range(1 << n) if (table[x] >> j) & 1]
+                if not minterms:
+                    outputs.append(zero_w)
+                else:
+                    cur = minterms[0]
+                    for mw in minterms[1:]:
+                        gates.append(["OR", cur, mw])
+                        cur = n + len(gates) - 1
+                    outputs.append(cur)
+            return {"gates": gates, "outputs": outputs}
+
+        self.assertEqual(len(gate_circuit._RAW_TARGETS), 8)
+        for pid, (n, m, tbl) in gate_circuit._RAW_TARGETS.items():
+            prob_verify = load_verifier(pid)
+            witness = synth_circuit(n, m, tbl)
+            ok1, score1, msg1 = prob_verify(witness)
+            ok2, score2, msg2 = gate_circuit.verify(witness, {"target": pid})
+            self.assertTrue(ok1, f"{pid} failed: {msg1}")
+            self.assertTrue(ok2, f"{pid} family verifier failed: {msg2}")
+            self.assertEqual(score1, len(witness["gates"]))
+            self.assertEqual(score2, score1)
+
+            bad_outputs = {"gates": witness["gates"], "outputs": [0] * m}
+            self.assertFalse(prob_verify(bad_outputs)[0])
+            self.assertFalse(gate_circuit.verify(bad_outputs, {"target": pid})[0])
+
+            for bad in (
+                {},
+                None,
+                {"gates": "bad", "outputs": [0] * m},
+                {"gates": [["XOR", 0, 1]] * 2501, "outputs": [0] * m},
+                {"gates": [["BADOP", 0, 1]], "outputs": [0] * m},
+                {"gates": [["NOT", 0, 1]], "outputs": [0] * m},
+                {"gates": [["XOR", 0]], "outputs": [0] * m},
+                {"gates": [["NOT", True]], "outputs": [0] * m},
+                {"gates": [["XOR", 0, n]], "outputs": [0] * m},
+                {"gates": [["NOT", 0]], "outputs": [0] * (m - 1)},
+                {"gates": [["NOT", 0]], "outputs": [True] + [0] * (m - 1)},
+                {"gates": [["NOT", 0]], "outputs": [n + 1] + [0] * (m - 1)},
+            ):
+                self.assertFalse(prob_verify(bad)[0], f"{pid} accepted {bad!r}")
+                self.assertFalse(gate_circuit.verify(bad, {"target": pid})[0], f"{pid} family accepted {bad!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

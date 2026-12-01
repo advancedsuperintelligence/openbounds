@@ -141,6 +141,28 @@ export const CROWN_JEWELS: CrownJewel[] = [
     impact_class: "moonshot",
     frontier_target: 5,
   },
+  {
+    problem_id: "gate-aes-sbox8-upper",
+    title: "AES-128 / Rijndael 8-Bit S-Box Gate Circuit",
+    domain: "Digital Hardware & Circuits",
+    why_it_matters:
+      "Every logic gate cut from the AES S-Box shrinks silicon area, leakage power, and critical-path cost across billions of CPUs, SSDs, and TLS accelerators.",
+    published_benchmark_note:
+      "Boyar & Peralta achieved a landmark 113-gate circuit for the 8-bit Rijndael S-Box; breaking 113 gates is a premier hardware synthesis frontier.",
+    impact_class: "moonshot",
+    frontier_target: 112,
+  },
+  {
+    problem_id: "gate-mul4x4-upper",
+    title: "4x4-Bit Hardware Unsigned Multiplier Circuit",
+    domain: "Digital Hardware & Circuits",
+    why_it_matters:
+      "Compact exact 4-bit multipliers form the building blocks of low-precision AI tensor MAC arrays, DSP pipelines, and FPGA LUT logic.",
+    published_benchmark_note:
+      "Standard Dadda/Wallace tree 4x4 multipliers use ~60-75 two-input gates; pushing below 52 gates via non-standard logic factoring is an open synthesis challenge.",
+    impact_class: "moonshot",
+    frontier_target: 52,
+  },
 ];
 
 export const CROWN_JEWEL_BY_ID = new Map<string, CrownJewel>(

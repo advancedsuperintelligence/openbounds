@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Deterministic Python <-> TypeScript verifier parity vectors across all 19 OpenBounds problem families",
+  "description": "Deterministic Python <-> TypeScript verifier parity vectors across all 20 OpenBounds problem families",
   "vectors": [
     {
       "name": "sidon_valid",
@@ -439,6 +439,73 @@
       "family": "capset",
       "problem_id": "capset-n5-lower",
       "witness": {"points":[[0,0,0,0,0],[1,1,1,1,1],[2,2,2,2,2]]},
+      "expected_ok": false,
+      "expected_score": 0
+    },
+    {
+      "name": "gate_circuit_keccak_chi5_valid_optimal",
+      "family": "gate-circuit",
+      "problem_id": "gate-keccak-chi5-upper",
+      "witness": {
+        "gates": [
+          ["NOT",1],["AND",5,2],["XOR",0,6],
+          ["NOT",2],["AND",8,3],["XOR",1,9],
+          ["NOT",3],["AND",11,4],["XOR",2,12],
+          ["NOT",4],["AND",14,0],["XOR",3,15],
+          ["NOT",0],["AND",17,1],["XOR",4,18]
+        ],
+        "outputs": [7,10,13,16,19]
+      },
+      "expected_ok": true,
+      "expected_score": 15
+    },
+    {
+      "name": "gate_circuit_keccak_chi5_all_ops_valid",
+      "family": "gate-circuit",
+      "problem_id": "gate-keccak-chi5-upper",
+      "witness": {
+        "gates": [
+          ["NOT",2],["NOR",1,5],["XNOR",0,6],["NOT",7],
+          ["NOT",2],["NAND",9,3],["NOT",10],["XOR",1,11],
+          ["OR",3,3],["NOT",13],["AND",14,4],["XOR",2,15],
+          ["NOT",4],["AND",17,0],["XOR",3,18],
+          ["NOT",0],["AND",20,1],["XOR",4,21]
+        ],
+        "outputs": [8,12,16,19,22]
+      },
+      "expected_ok": true,
+      "expected_score": 18
+    },
+    {
+      "name": "gate_circuit_invalid_truth_table",
+      "family": "gate-circuit",
+      "problem_id": "gate-present-sbox4-upper",
+      "witness": {
+        "gates": [["XOR",0,1],["NOT",2]],
+        "outputs": [4,5,3,0]
+      },
+      "expected_ok": false,
+      "expected_score": 0
+    },
+    {
+      "name": "gate_circuit_invalid_wire_range",
+      "family": "gate-circuit",
+      "problem_id": "gate-keccak-chi5-upper",
+      "witness": {
+        "gates": [["XOR",0,5]],
+        "outputs": [0,1,2,3,4]
+      },
+      "expected_ok": false,
+      "expected_score": 0
+    },
+    {
+      "name": "gate_circuit_invalid_op",
+      "family": "gate-circuit",
+      "problem_id": "gate-aes-sbox8-upper",
+      "witness": {
+        "gates": [["MUX",0,1]],
+        "outputs": [0,1,2,3,4,5,6,7]
+      },
       "expected_ok": false,
       "expected_score": 0
     }
