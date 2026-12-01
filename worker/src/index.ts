@@ -323,145 +323,145 @@ interface PinnedSuitesManifest {
   suites: Record<string, PinnedSuiteSpec>;
 }
 
-const PINNED_SUITES_V1: PinnedSuitesManifest = {
-  version: "v1",
-  updated_at: "2026-12-01T00:00:00Z",
-  curator: "advancedsuperintelligence",
-  suites: {
+const PINNED_SUITES_V2: PinnedSuitesManifest = {
+  "version": "v2",
+  "updated_at": "2026-12-01T20:45:00Z",
+  "curator": "advancedsuperintelligence",
+  "suites": {
     "openbounds-core-50": {
-      id: "openbounds-core-50",
-      title: "OpenBounds Core 50",
-      description: "50 curated benchmark problems spanning all 11 engineering & computing domains, balanced across Warm-Up, Tactical, Frontier, and Grand Challenge difficulties.",
-      problems: [
-        {"id": "sidon-500-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 20, "target": 28, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
-        {"id": "apfree-1000-lower", "field": "Additive Combinatorics", "family": "apfree", "objective": "maximize", "baseline": 120, "target": 250, "weight": 1.0, "difficulty": 46, "tier": "Tactical"},
-        {"id": "b3-2000-lower", "field": "Additive Combinatorics", "family": "b3-set", "objective": "maximize", "baseline": 13, "target": 35, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
-        {"id": "sidon-5000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 62, "target": 79, "weight": 1.0, "difficulty": 64, "tier": "Frontier"},
-        {"id": "schur-s6-lower", "field": "Additive Combinatorics", "family": "schur", "objective": "maximize", "baseline": 536, "target": 1836, "weight": 1.0, "difficulty": 92, "tier": "Grand Challenge"},
-        {"id": "binarycode-n12-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 14, "target": 170, "weight": 1.0, "difficulty": 24, "tier": "Warm-Up"},
-        {"id": "dts-m4-k4-upper", "field": "Coding Theory", "family": "dts", "objective": "minimize", "baseline": 32, "target": 24, "weight": 1.0, "difficulty": 48, "tier": "Tactical"},
-        {"id": "cwcode-n18-d6-w6-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 110, "target": 204, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
-        {"id": "cwcode-n20-d6-w7-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 80, "target": 240, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
-        {"id": "dts-m8-k5-upper", "field": "Coding Theory", "family": "dts", "objective": "minimize", "baseline": 118, "target": 80, "weight": 1.0, "difficulty": 89, "tier": "Grand Challenge"},
-        {"id": "ca-t2-k12-v3-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 30, "target": 9, "weight": 1.0, "difficulty": 32, "tier": "Warm-Up"},
-        {"id": "ca-t2-k10-v3-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 15, "target": 9, "weight": 1.0, "difficulty": 38, "tier": "Tactical"},
-        {"id": "golomb-g28-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 585, "target": 400, "weight": 1.0, "difficulty": 72, "tier": "Frontier"},
-        {"id": "golomb-g32-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 820, "target": 650, "weight": 1.0, "difficulty": 78, "tier": "Frontier"},
-        {"id": "golomb-g40-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 1400, "target": 1000, "weight": 1.0, "difficulty": 88, "tier": "Grand Challenge"},
-        {"id": "ca-t2-k15-v3-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 22, "target": 9, "weight": 1.0, "difficulty": 42, "tier": "Tactical"},
-        {"id": "ca-t3-k15-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 26, "target": 14, "weight": 1.0, "difficulty": 55, "tier": "Tactical"},
-        {"id": "ca-t3-k25-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 36, "target": 16, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
-        {"id": "ca-t4-k12-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 52, "target": 16, "weight": 1.0, "difficulty": 86, "tier": "Grand Challenge"},
-        {"id": "matmul-2x2x2-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 8, "target": 4, "weight": 1.0, "difficulty": 18, "tier": "Warm-Up"},
-        {"id": "sorting-network-n8-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 24, "target": 16, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
-        {"id": "addition-chain-12509-upper", "field": "Computing Algorithms", "family": "addition-chain", "objective": "minimize", "baseline": 20, "target": 14, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
-        {"id": "addition-chain-31337-upper", "field": "Computing Algorithms", "family": "addition-chain", "objective": "minimize", "baseline": 22, "target": 15, "weight": 1.0, "difficulty": 63, "tier": "Frontier"},
-        {"id": "matmul-4x5x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 100, "target": 25, "weight": 1.0, "difficulty": 76, "tier": "Frontier"},
-        {"id": "sorting-network-n16-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 64, "target": 45, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
-        {"id": "xor-circuit-n8-s1-upper", "field": "Digital Hardware & Circuits", "family": "xor-circuit", "objective": "minimize", "baseline": 30, "target": 8, "weight": 1.0, "difficulty": 20, "tier": "Warm-Up"},
-        {"id": "xor-circuit-n16-s1-upper", "field": "Digital Hardware & Circuits", "family": "xor-circuit", "objective": "minimize", "baseline": 115, "target": 16, "weight": 1.0, "difficulty": 36, "tier": "Tactical"},
-        {"id": "xor-circuit-n32-s1-upper", "field": "Digital Hardware & Circuits", "family": "xor-circuit", "objective": "minimize", "baseline": 461, "target": 32, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
-        {"id": "xor-circuit-n48-s1-upper", "field": "Digital Hardware & Circuits", "family": "xor-circuit", "objective": "minimize", "baseline": 1141, "target": 48, "weight": 1.0, "difficulty": 99, "tier": "Grand Challenge"},
-        {"id": "capset-n5-lower", "field": "Extremal Combinatorics", "family": "capset", "objective": "maximize", "baseline": 40, "target": 45, "weight": 1.0, "difficulty": 32, "tier": "Warm-Up"},
+      "id": "openbounds-core-50",
+      "title": "OpenBounds Core 50",
+      "description": "50 primary-source cited benchmark problems spanning all 12 verified families & 9 domains, balanced across Warm-Up, Tactical, Frontier, and Grand Challenge difficulties (0 quarantined IDs).",
+      "problems": [
+        {"id": "binarycode-n16-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 95, "target": 2048, "weight": 1.0, "difficulty": 28, "tier": "Warm-Up"},
+        {"id": "binarycode-n17-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 158, "target": 3855, "weight": 1.0, "difficulty": 29, "tier": "Warm-Up"},
+        {"id": "binarycode-n18-d6-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 21, "target": 851, "weight": 1.0, "difficulty": 32, "tier": "Warm-Up"},
+        {"id": "binarycode-n22-d10-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 4, "target": 277, "weight": 1.0, "difficulty": 40, "tier": "Tactical"},
+        {"id": "binarycode-n27-d12-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 5, "target": 801, "weight": 1.0, "difficulty": 47, "tier": "Tactical"},
         {"id": "capset-n6-lower", "field": "Extremal Combinatorics", "family": "capset", "objective": "maximize", "baseline": 112, "target": 120, "weight": 1.0, "difficulty": 74, "tier": "Frontier"},
         {"id": "capset-n7-lower", "field": "Extremal Combinatorics", "family": "capset", "objective": "maximize", "baseline": 280, "target": 336, "weight": 1.0, "difficulty": 89, "tier": "Grand Challenge"},
         {"id": "capset-n8-lower", "field": "Extremal Combinatorics", "family": "capset", "objective": "maximize", "baseline": 512, "target": 1000, "weight": 1.0, "difficulty": 96, "tier": "Grand Challenge"},
-        {"id": "flowshop-j15-m5-s1-upper", "field": "Logistics & Operations", "family": "flowshop", "objective": "minimize", "baseline": 1164, "target": 881, "weight": 1.0, "difficulty": 20, "tier": "Warm-Up"},
-        {"id": "flowshop-j30-m10-s1-upper", "field": "Logistics & Operations", "family": "flowshop", "objective": "minimize", "baseline": 2547, "target": 1855, "weight": 1.0, "difficulty": 37, "tier": "Tactical"},
-        {"id": "flowshop-j75-m15-s1-upper", "field": "Logistics & Operations", "family": "flowshop", "objective": "minimize", "baseline": 5872, "target": 4265, "weight": 1.0, "difficulty": 70, "tier": "Frontier"},
-        {"id": "flowshop-j100-m20-s1-upper", "field": "Logistics & Operations", "family": "flowshop", "objective": "minimize", "baseline": 8214, "target": 5672, "weight": 1.0, "difficulty": 92, "tier": "Grand Challenge"},
-        {"id": "datacenter-n12-d3-upper", "field": "Network & Graph Systems", "family": "datacenter-graph", "objective": "minimize", "baseline": 193, "target": 126, "weight": 1.0, "difficulty": 35, "tier": "Warm-Up"},
-        {"id": "datacenter-n64-d6-upper", "field": "Network & Graph Systems", "family": "datacenter-graph", "objective": "minimize", "baseline": 7999, "target": 4704, "weight": 1.0, "difficulty": 52, "tier": "Tactical"},
-        {"id": "datacenter-n96-d6-upper", "field": "Network & Graph Systems", "family": "datacenter-graph", "objective": "minimize", "baseline": 20575, "target": 11664, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
-        {"id": "datacenter-n256-d10-upper", "field": "Network & Graph Systems", "family": "datacenter-graph", "objective": "minimize", "baseline": 149607, "target": 83840, "weight": 1.0, "difficulty": 99, "tier": "Grand Challenge"},
-        {"id": "ramsey-r34-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 6, "target": 10, "weight": 1.0, "difficulty": 27, "tier": "Warm-Up"},
-        {"id": "ramsey-r38-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 24, "target": 28, "weight": 1.0, "difficulty": 45, "tier": "Tactical"},
-        {"id": "ramsey-r45-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 22, "target": 25, "weight": 1.0, "difficulty": 62, "tier": "Frontier"},
-        {"id": "ramsey-r55-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 42, "target": 48, "weight": 1.0, "difficulty": 97, "tier": "Grand Challenge"},
-        {"id": "labs-n20-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 47, "target": 10, "weight": 1.0, "difficulty": 25, "tier": "Warm-Up"},
-        {"id": "ternary-psl-n25-w15-upper", "field": "Signal Processing", "family": "ternary-psl", "objective": "minimize", "baseline": 7, "target": 1, "weight": 1.0, "difficulty": 31, "tier": "Warm-Up"},
-        {"id": "labs-n40-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 180, "target": 20, "weight": 1.0, "difficulty": 49, "tier": "Tactical"},
-        {"id": "ternary-psl-n150-w105-upper", "field": "Signal Processing", "family": "ternary-psl", "objective": "minimize", "baseline": 18, "target": 1, "weight": 1.0, "difficulty": 63, "tier": "Frontier"},
-        {"id": "labs-n90-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 920, "target": 45, "weight": 1.0, "difficulty": 85, "tier": "Grand Challenge"},
-      ],
-    },
-    "openbounds-compute-20": {
-      id: "openbounds-compute-20",
-      title: "OpenBounds Compute 20",
-      description: "20 Computing Algorithms & Digital Hardware problems across sorting-network, matmul-tensor, xor-circuit, and addition-chain.",
-      problems: [
-        {"id": "sorting-network-n6-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 16, "target": 10, "weight": 1.0, "difficulty": 15, "tier": "Warm-Up"},
-        {"id": "sorting-network-n8-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 24, "target": 16, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
-        {"id": "sorting-network-n10-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 33, "target": 22, "weight": 1.0, "difficulty": 46, "tier": "Tactical"},
-        {"id": "sorting-network-n12-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 43, "target": 29, "weight": 1.0, "difficulty": 62, "tier": "Frontier"},
-        {"id": "sorting-network-n16-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 64, "target": 45, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
-        {"id": "matmul-2x2x2-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 8, "target": 4, "weight": 1.0, "difficulty": 18, "tier": "Warm-Up"},
-        {"id": "matmul-2x2x2-f2-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 8, "target": 4, "weight": 1.0, "difficulty": 18, "tier": "Warm-Up"},
-        {"id": "matmul-3x3x3-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 27, "target": 9, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
-        {"id": "matmul-4x4x4-f2-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 64, "target": 16, "weight": 1.0, "difficulty": 53, "tier": "Tactical"},
-        {"id": "matmul-5x5x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 125, "target": 25, "weight": 1.0, "difficulty": 93, "tier": "Grand Challenge"},
-        {"id": "xor-circuit-n8-s1-upper", "field": "Digital Hardware & Circuits", "family": "xor-circuit", "objective": "minimize", "baseline": 30, "target": 8, "weight": 1.0, "difficulty": 20, "tier": "Warm-Up"},
-        {"id": "xor-circuit-n12-s1-upper", "field": "Digital Hardware & Circuits", "family": "xor-circuit", "objective": "minimize", "baseline": 71, "target": 12, "weight": 1.0, "difficulty": 28, "tier": "Warm-Up"},
-        {"id": "xor-circuit-n16-s1-upper", "field": "Digital Hardware & Circuits", "family": "xor-circuit", "objective": "minimize", "baseline": 115, "target": 16, "weight": 1.0, "difficulty": 36, "tier": "Tactical"},
-        {"id": "xor-circuit-n24-s1-upper", "field": "Digital Hardware & Circuits", "family": "xor-circuit", "objective": "minimize", "baseline": 259, "target": 24, "weight": 1.0, "difficulty": 52, "tier": "Tactical"},
-        {"id": "xor-circuit-n32-s1-upper", "field": "Digital Hardware & Circuits", "family": "xor-circuit", "objective": "minimize", "baseline": 461, "target": 32, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
-        {"id": "addition-chain-127-upper", "field": "Computing Algorithms", "family": "addition-chain", "objective": "minimize", "baseline": 12, "target": 7, "weight": 1.0, "difficulty": 21, "tier": "Warm-Up"},
-        {"id": "addition-chain-1023-upper", "field": "Computing Algorithms", "family": "addition-chain", "objective": "minimize", "baseline": 18, "target": 10, "weight": 1.0, "difficulty": 37, "tier": "Tactical"},
-        {"id": "addition-chain-12509-upper", "field": "Computing Algorithms", "family": "addition-chain", "objective": "minimize", "baseline": 20, "target": 14, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
-        {"id": "addition-chain-31337-upper", "field": "Computing Algorithms", "family": "addition-chain", "objective": "minimize", "baseline": 22, "target": 15, "weight": 1.0, "difficulty": 63, "tier": "Frontier"},
-        {"id": "addition-chain-1048575-upper", "field": "Computing Algorithms", "family": "addition-chain", "objective": "minimize", "baseline": 38, "target": 20, "weight": 1.0, "difficulty": 90, "tier": "Grand Challenge"},
-      ],
-    },
-    "openbounds-comms-20": {
-      id: "openbounds-comms-20",
-      title: "OpenBounds Comms 20",
-      description: "20 Communications, Radar & Coding Theory problems across labs, ternary-psl, constant-weight-code, binary-code, golomb, sidon, and dts.",
-      problems: [
-        {"id": "labs-n20-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 47, "target": 10, "weight": 1.0, "difficulty": 25, "tier": "Warm-Up"},
-        {"id": "labs-n40-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 180, "target": 20, "weight": 1.0, "difficulty": 49, "tier": "Tactical"},
-        {"id": "labs-n80-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 720, "target": 40, "weight": 1.0, "difficulty": 81, "tier": "Grand Challenge"},
-        {"id": "ternary-psl-n25-w15-upper", "field": "Signal Processing", "family": "ternary-psl", "objective": "minimize", "baseline": 7, "target": 1, "weight": 1.0, "difficulty": 31, "tier": "Warm-Up"},
-        {"id": "ternary-psl-n100-w70-upper", "field": "Signal Processing", "family": "ternary-psl", "objective": "minimize", "baseline": 15, "target": 1, "weight": 1.0, "difficulty": 50, "tier": "Tactical"},
-        {"id": "ternary-psl-n200-w150-upper", "field": "Signal Processing", "family": "ternary-psl", "objective": "minimize", "baseline": 22, "target": 1, "weight": 1.0, "difficulty": 76, "tier": "Frontier"},
-        {"id": "cwcode-n12-d4-w4-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 24, "target": 54, "weight": 1.0, "difficulty": 21, "tier": "Warm-Up"},
+        {"id": "cwcode-n16-d6-w7-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 92, "target": 205, "weight": 1.0, "difficulty": 34, "tier": "Warm-Up"},
+        {"id": "cwcode-n17-d6-w6-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 61, "target": 136, "weight": 1.0, "difficulty": 34, "tier": "Warm-Up"},
+        {"id": "cwcode-n18-d6-w6-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 110, "target": 204, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
         {"id": "cwcode-n20-d6-w7-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 80, "target": 240, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
-        {"id": "cwcode-n28-d8-w8-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 650, "target": 1753, "weight": 1.0, "difficulty": 91, "tier": "Grand Challenge"},
-        {"id": "binarycode-n12-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 14, "target": 170, "weight": 1.0, "difficulty": 24, "tier": "Warm-Up"},
-        {"id": "binarycode-n24-d8-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 32, "target": 4096, "weight": 1.0, "difficulty": 40, "tier": "Tactical"},
-        {"id": "binarycode-n48-d12-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 2000, "target": 81367705, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
+        {"id": "cwcode-n26-d8-w8-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 450, "target": 1066, "weight": 1.0, "difficulty": 82, "tier": "Grand Challenge"},
+        {"id": "ca-t2-k21-v3-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 35, "target": 9, "weight": 1.0, "difficulty": 35, "tier": "Warm-Up"},
+        {"id": "ca-t2-k10-v5-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 79, "target": 25, "weight": 1.0, "difficulty": 42, "tier": "Tactical"},
+        {"id": "ca-t2-k30-v4-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 42, "target": 16, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
+        {"id": "ca-t3-k25-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 36, "target": 16, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
+        {"id": "ca-t4-k25-v2-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 98, "target": 16, "weight": 1.0, "difficulty": 70, "tier": "Frontier"},
+        {"id": "gate-aes-sbox8-upper", "field": "Digital Hardware & Circuits", "family": "gate-circuit", "objective": "minimize", "baseline": 140, "target": 96, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "golomb-g16-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 218, "target": 120, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
         {"id": "golomb-g20-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 320, "target": 250, "weight": 1.0, "difficulty": 48, "tier": "Tactical"},
         {"id": "golomb-g28-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 585, "target": 400, "weight": 1.0, "difficulty": 72, "tier": "Frontier"},
-        {"id": "golomb-g40-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 1400, "target": 1000, "weight": 1.0, "difficulty": 88, "tier": "Grand Challenge"},
-        {"id": "sidon-500-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 20, "target": 28, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
-        {"id": "sidon-2000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 47, "target": 52, "weight": 1.0, "difficulty": 50, "tier": "Tactical"},
+        {"id": "golomb-g29-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 670, "target": 430, "weight": 1.0, "difficulty": 74, "tier": "Frontier"},
+        {"id": "golomb-g36-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 1100, "target": 780, "weight": 1.0, "difficulty": 83, "tier": "Grand Challenge"},
+        {"id": "labs-n51-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 306, "target": 25, "weight": 1.0, "difficulty": 29, "tier": "Warm-Up"},
+        {"id": "labs-n67-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 528, "target": 33, "weight": 1.0, "difficulty": 31, "tier": "Warm-Up"},
+        {"id": "labs-n98-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 1130, "target": 49, "weight": 1.0, "difficulty": 35, "tier": "Warm-Up"},
+        {"id": "labs-n35-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 140, "target": 17, "weight": 1.0, "difficulty": 45, "tier": "Tactical"},
+        {"id": "labs-n110-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 1400, "target": 55, "weight": 1.0, "difficulty": 91, "tier": "Grand Challenge"},
+        {"id": "labs-n120-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 1650, "target": 60, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "matmul-2x2x2-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 8, "target": 4, "weight": 1.0, "difficulty": 18, "tier": "Warm-Up"},
+        {"id": "matmul-3x3x3-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 27, "target": 9, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
+        {"id": "matmul-4x4x4-f2-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 64, "target": 16, "weight": 1.0, "difficulty": 53, "tier": "Tactical"},
+        {"id": "matmul-4x4x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 80, "target": 20, "weight": 1.0, "difficulty": 64, "tier": "Frontier"},
+        {"id": "matmul-4x5x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 100, "target": 25, "weight": 1.0, "difficulty": 76, "tier": "Frontier"},
+        {"id": "matmul-5x5x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 125, "target": 25, "weight": 1.0, "difficulty": 93, "tier": "Grand Challenge"},
+        {"id": "ramsey-r3-10-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 18, "target": 55, "weight": 1.0, "difficulty": 39, "tier": "Tactical"},
+        {"id": "ramsey-r47-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 18, "target": 84, "weight": 1.0, "difficulty": 41, "tier": "Tactical"},
+        {"id": "ramsey-r46-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 35, "target": 40, "weight": 1.0, "difficulty": 80, "tier": "Frontier"},
+        {"id": "ramsey-r55-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 42, "target": 48, "weight": 1.0, "difficulty": 97, "tier": "Grand Challenge"},
+        {"id": "schur-s5-lower", "field": "Additive Combinatorics", "family": "schur", "objective": "maximize", "baseline": 160, "target": 300, "weight": 1.0, "difficulty": 75, "tier": "Frontier"},
+        {"id": "schur-s7-lower", "field": "Additive Combinatorics", "family": "schur", "objective": "maximize", "baseline": 1600, "target": 5500, "weight": 1.0, "difficulty": 98, "tier": "Grand Challenge"},
+        {"id": "sidon-1000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 33, "target": 40, "weight": 1.0, "difficulty": 42, "tier": "Tactical"},
+        {"id": "sidon-5000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 62, "target": 79, "weight": 1.0, "difficulty": 64, "tier": "Frontier"},
         {"id": "sidon-10000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 88, "target": 111, "weight": 1.0, "difficulty": 75, "tier": "Frontier"},
-        {"id": "dts-m4-k4-upper", "field": "Coding Theory", "family": "dts", "objective": "minimize", "baseline": 32, "target": 24, "weight": 1.0, "difficulty": 48, "tier": "Tactical"},
-        {"id": "dts-m8-k5-upper", "field": "Coding Theory", "family": "dts", "objective": "minimize", "baseline": 118, "target": 80, "weight": 1.0, "difficulty": 89, "tier": "Grand Challenge"},
-      ],
+        {"id": "sorting-network-n8-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 24, "target": 16, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
+        {"id": "sorting-network-n12-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 43, "target": 29, "weight": 1.0, "difficulty": 62, "tier": "Frontier"},
+        {"id": "sorting-network-n14-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 53, "target": 37, "weight": 1.0, "difficulty": 78, "tier": "Frontier"},
+        {"id": "sorting-network-n16-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 64, "target": 45, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "ca-t3-k21-v2-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 40, "target": 8, "weight": 1.0, "difficulty": 50, "tier": "Tactical"}
+      ]
+    },
+    "openbounds-compute-20": {
+      "id": "openbounds-compute-20",
+      "title": "OpenBounds Compute 20",
+      "description": "20 primary-source cited computing, hardware circuit, and combinatorial testing problems across matmul-tensor, sorting-network, gate-circuit, and covering-array.",
+      "problems": [
+        {"id": "sorting-network-n8-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 24, "target": 16, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
+        {"id": "sorting-network-n12-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 43, "target": 29, "weight": 1.0, "difficulty": 62, "tier": "Frontier"},
+        {"id": "sorting-network-n14-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 53, "target": 37, "weight": 1.0, "difficulty": 78, "tier": "Frontier"},
+        {"id": "sorting-network-n15-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 59, "target": 41, "weight": 1.0, "difficulty": 86, "tier": "Grand Challenge"},
+        {"id": "sorting-network-n16-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 64, "target": 45, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "sorting-network-n17-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 71, "target": 49, "weight": 1.0, "difficulty": 96, "tier": "Grand Challenge"},
+        {"id": "matmul-2x2x2-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 8, "target": 4, "weight": 1.0, "difficulty": 18, "tier": "Warm-Up"},
+        {"id": "matmul-3x3x3-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 27, "target": 9, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
+        {"id": "matmul-3x4x4-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 48, "target": 16, "weight": 1.0, "difficulty": 43, "tier": "Tactical"},
+        {"id": "matmul-3x4x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 60, "target": 20, "weight": 1.0, "difficulty": 51, "tier": "Tactical"},
+        {"id": "matmul-4x4x4-f2-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 64, "target": 16, "weight": 1.0, "difficulty": 53, "tier": "Tactical"},
+        {"id": "matmul-4x4x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 80, "target": 20, "weight": 1.0, "difficulty": 64, "tier": "Frontier"},
+        {"id": "matmul-4x5x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 100, "target": 25, "weight": 1.0, "difficulty": 76, "tier": "Frontier"},
+        {"id": "matmul-5x5x5-f2-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 125, "target": 25, "weight": 1.0, "difficulty": 93, "tier": "Grand Challenge"},
+        {"id": "matmul-5x5x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 125, "target": 25, "weight": 1.0, "difficulty": 93, "tier": "Grand Challenge"},
+        {"id": "gate-aes-sbox8-upper", "field": "Digital Hardware & Circuits", "family": "gate-circuit", "objective": "minimize", "baseline": 140, "target": 96, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "ca-t2-k21-v3-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 35, "target": 9, "weight": 1.0, "difficulty": 35, "tier": "Warm-Up"},
+        {"id": "ca-t3-k25-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 36, "target": 16, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
+        {"id": "ca-t4-k19-v2-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 91, "target": 16, "weight": 1.0, "difficulty": 69, "tier": "Frontier"},
+        {"id": "ca-t4-k25-v2-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 98, "target": 16, "weight": 1.0, "difficulty": 70, "tier": "Frontier"}
+      ]
+    },
+    "openbounds-comms-20": {
+      "id": "openbounds-comms-20",
+      "title": "OpenBounds Comms 20",
+      "description": "20 primary-source cited signal-processing, radar waveform, and coding-theory problems across labs, binary-code, constant-weight-code, golomb, and sidon.",
+      "problems": [
+        {"id": "labs-n35-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 140, "target": 17, "weight": 1.0, "difficulty": 45, "tier": "Tactical"},
+        {"id": "labs-n51-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 306, "target": 25, "weight": 1.0, "difficulty": 29, "tier": "Warm-Up"},
+        {"id": "labs-n67-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 528, "target": 33, "weight": 1.0, "difficulty": 31, "tier": "Warm-Up"},
+        {"id": "labs-n120-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 1650, "target": 60, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "binarycode-n16-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 95, "target": 2048, "weight": 1.0, "difficulty": 28, "tier": "Warm-Up"},
+        {"id": "binarycode-n17-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 158, "target": 3855, "weight": 1.0, "difficulty": 29, "tier": "Warm-Up"},
+        {"id": "binarycode-n20-d6-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 49, "target": 2744, "weight": 1.0, "difficulty": 34, "tier": "Warm-Up"},
+        {"id": "binarycode-n25-d12-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 3, "target": 302, "weight": 1.0, "difficulty": 45, "tier": "Tactical"},
+        {"id": "cwcode-n16-d6-w7-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 92, "target": 205, "weight": 1.0, "difficulty": 34, "tier": "Warm-Up"},
+        {"id": "cwcode-n18-d6-w6-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 110, "target": 204, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
+        {"id": "cwcode-n20-d6-w7-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 80, "target": 240, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
+        {"id": "cwcode-n26-d8-w8-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 450, "target": 1066, "weight": 1.0, "difficulty": 82, "tier": "Grand Challenge"},
+        {"id": "golomb-g20-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 320, "target": 250, "weight": 1.0, "difficulty": 48, "tier": "Tactical"},
+        {"id": "golomb-g28-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 585, "target": 400, "weight": 1.0, "difficulty": 72, "tier": "Frontier"},
+        {"id": "golomb-g32-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 820, "target": 650, "weight": 1.0, "difficulty": 78, "tier": "Frontier"},
+        {"id": "golomb-g36-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 1100, "target": 780, "weight": 1.0, "difficulty": 83, "tier": "Grand Challenge"},
+        {"id": "sidon-1000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 33, "target": 40, "weight": 1.0, "difficulty": 42, "tier": "Tactical"},
+        {"id": "sidon-2000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 47, "target": 52, "weight": 1.0, "difficulty": 50, "tier": "Tactical"},
+        {"id": "sidon-5000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 62, "target": 79, "weight": 1.0, "difficulty": 64, "tier": "Frontier"},
+        {"id": "sidon-10000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 88, "target": 111, "weight": 1.0, "difficulty": 75, "tier": "Frontier"}
+      ]
     },
     "openbounds-ops-15": {
-      id: "openbounds-ops-15",
-      title: "OpenBounds Ops 15",
-      description: "15 Testing, Scheduling & Network Systems problems across covering-array, flowshop, and datacenter-graph.",
-      problems: [
-        {"id": "ca-t2-k10-v3-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 15, "target": 9, "weight": 1.0, "difficulty": 38, "tier": "Tactical"},
-        {"id": "ca-t2-k15-v3-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 22, "target": 9, "weight": 1.0, "difficulty": 42, "tier": "Tactical"},
-        {"id": "ca-t3-k15-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 26, "target": 14, "weight": 1.0, "difficulty": 55, "tier": "Tactical"},
-        {"id": "ca-t3-k25-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 36, "target": 16, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
-        {"id": "ca-t4-k12-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 52, "target": 16, "weight": 1.0, "difficulty": 86, "tier": "Grand Challenge"},
-        {"id": "flowshop-j10-m4-s1-upper", "field": "Logistics & Operations", "family": "flowshop", "objective": "minimize", "baseline": 595, "target": 454, "weight": 1.0, "difficulty": 15, "tier": "Warm-Up"},
-        {"id": "flowshop-j15-m5-s1-upper", "field": "Logistics & Operations", "family": "flowshop", "objective": "minimize", "baseline": 1164, "target": 881, "weight": 1.0, "difficulty": 20, "tier": "Warm-Up"},
-        {"id": "flowshop-j30-m10-s1-upper", "field": "Logistics & Operations", "family": "flowshop", "objective": "minimize", "baseline": 2547, "target": 1855, "weight": 1.0, "difficulty": 37, "tier": "Tactical"},
-        {"id": "flowshop-j75-m15-s1-upper", "field": "Logistics & Operations", "family": "flowshop", "objective": "minimize", "baseline": 5872, "target": 4265, "weight": 1.0, "difficulty": 70, "tier": "Frontier"},
-        {"id": "flowshop-j100-m20-s1-upper", "field": "Logistics & Operations", "family": "flowshop", "objective": "minimize", "baseline": 8214, "target": 5672, "weight": 1.0, "difficulty": 92, "tier": "Grand Challenge"},
-        {"id": "datacenter-n12-d3-upper", "field": "Network & Graph Systems", "family": "datacenter-graph", "objective": "minimize", "baseline": 193, "target": 126, "weight": 1.0, "difficulty": 35, "tier": "Warm-Up"},
-        {"id": "datacenter-n32-d4-upper", "field": "Network & Graph Systems", "family": "datacenter-graph", "objective": "minimize", "baseline": 1933, "target": 1168, "weight": 1.0, "difficulty": 42, "tier": "Tactical"},
-        {"id": "datacenter-n64-d6-upper", "field": "Network & Graph Systems", "family": "datacenter-graph", "objective": "minimize", "baseline": 7999, "target": 4704, "weight": 1.0, "difficulty": 52, "tier": "Tactical"},
-        {"id": "datacenter-n96-d6-upper", "field": "Network & Graph Systems", "family": "datacenter-graph", "objective": "minimize", "baseline": 20575, "target": 11664, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
-        {"id": "datacenter-n256-d10-upper", "field": "Network & Graph Systems", "family": "datacenter-graph", "objective": "minimize", "baseline": 149607, "target": 83840, "weight": 1.0, "difficulty": 99, "tier": "Grand Challenge"},
-      ],
-    },
-  },
+      "id": "openbounds-ops-15",
+      "title": "OpenBounds Ops 15",
+      "description": "15 primary-source cited combinatorial & extremal optimization frontiers across covering-array, ramsey, schur, capset, golomb, and sidon.",
+      "problems": [
+        {"id": "ca-t2-k30-v4-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 42, "target": 16, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
+        {"id": "ca-t3-k7-v3-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 95, "target": 27, "weight": 1.0, "difficulty": 50, "tier": "Tactical"},
+        {"id": "ca-t3-k21-v2-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 40, "target": 8, "weight": 1.0, "difficulty": 50, "tier": "Tactical"},
+        {"id": "ca-t4-k25-v2-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 98, "target": 16, "weight": 1.0, "difficulty": 70, "tier": "Frontier"},
+        {"id": "ramsey-r3-10-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 18, "target": 55, "weight": 1.0, "difficulty": 39, "tier": "Tactical"},
+        {"id": "ramsey-r46-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 35, "target": 40, "weight": 1.0, "difficulty": 80, "tier": "Frontier"},
+        {"id": "ramsey-r55-lower", "field": "Ramsey Theory", "family": "ramsey", "objective": "maximize", "baseline": 42, "target": 48, "weight": 1.0, "difficulty": 97, "tier": "Grand Challenge"},
+        {"id": "schur-s6-lower", "field": "Additive Combinatorics", "family": "schur", "objective": "maximize", "baseline": 536, "target": 1836, "weight": 1.0, "difficulty": 92, "tier": "Grand Challenge"},
+        {"id": "schur-s7-lower", "field": "Additive Combinatorics", "family": "schur", "objective": "maximize", "baseline": 1600, "target": 5500, "weight": 1.0, "difficulty": 98, "tier": "Grand Challenge"},
+        {"id": "capset-n7-lower", "field": "Extremal Combinatorics", "family": "capset", "objective": "maximize", "baseline": 280, "target": 336, "weight": 1.0, "difficulty": 89, "tier": "Grand Challenge"},
+        {"id": "capset-n8-lower", "field": "Extremal Combinatorics", "family": "capset", "objective": "maximize", "baseline": 512, "target": 1000, "weight": 1.0, "difficulty": 96, "tier": "Grand Challenge"},
+        {"id": "golomb-g29-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 670, "target": 430, "weight": 1.0, "difficulty": 74, "tier": "Frontier"},
+        {"id": "golomb-g35-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 1041, "target": 595, "weight": 1.0, "difficulty": 37, "tier": "Tactical"},
+        {"id": "sidon-3000-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 48, "target": 63, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
+        {"id": "sidon-7500-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 75, "target": 97, "weight": 1.0, "difficulty": 70, "tier": "Frontier"}
+      ]
+    }
+  }
 };
 
 interface HealthReport {
@@ -939,7 +939,8 @@ async function buildWitnessExportResponse(
   row: WitnessRow,
   problem: Pick<ProblemRow, "id" | "title" | "family" | "unit"> | null,
   format: ExportFormat,
-  url: URL
+  url: URL,
+  exportOpts?: { isReferenceBaseline?: boolean; primaryCitationLabel?: string }
 ): Promise<Response> {
   let parsed: Record<string, unknown> = {};
   try {
@@ -967,6 +968,12 @@ async function buildWitnessExportResponse(
       unit: problem?.unit || "",
       witness_hash: row.hash,
       origin,
+      ...(exportOpts?.isReferenceBaseline
+        ? {
+            is_reference_baseline: true,
+            primary_citation_label: exportOpts.primaryCitationLabel,
+          }
+        : {}),
     },
     parsed,
     format
@@ -999,7 +1006,7 @@ async function resolveBestCitationWitness(
     const [witRow, credRes] = await Promise.all([
       db
         .prepare(
-          `SELECT hash, handle, score, created_at FROM witnesses WHERE problem_id = ? ORDER BY score ${orderDir}, created_at DESC LIMIT 1`
+          `SELECT hash, handle, score, created_at FROM witnesses WHERE problem_id = ? AND handle != 'literature-reference' ORDER BY score ${orderDir}, created_at DESC LIMIT 1`
         )
         .bind(problem.id)
         .first<Pick<WitnessRow, "hash" | "handle" | "score" | "created_at">>()
@@ -1248,7 +1255,7 @@ async function processSingleEdgeSubmission(
       .bind(problem.id, handle)
       .first<{ n: number }>(),
     env.DB.prepare(
-      "SELECT MIN(score) AS min_score, MAX(score) AS max_score FROM witnesses WHERE problem_id = ?"
+      "SELECT MIN(score) AS min_score, MAX(score) AS max_score FROM witnesses WHERE problem_id = ? AND handle != 'literature-reference'"
     )
       .bind(problem.id)
       .first<{ min_score: number | null; max_score: number | null }>(),
@@ -1540,7 +1547,7 @@ async function getProblemDetail(
   }
 
   const now = Date.now();
-  const [lease, credits, notesRes, slicesRes, extBounties, verifiedBestMap] = await Promise.all([
+  const [lease, credits, notesRes, slicesRes, extBounties, verifiedBestMap, baselineSummaryMap] = await Promise.all([
     db.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE problem_id = ? AND expires_at > ?")
       .bind(problemId, now)
       .first<LeasePublic>(),
@@ -1571,10 +1578,20 @@ async function getProblemDetail(
       .then((r) => r.results)
       .catch(() => [] as ExternalBountyRow[]),
     loadVerifiedArenaBestMap(db, [{ id: problem.id, objective: problem.objective }]),
+    loadWitnessBaselineSummaryMap(db, [{ id: problem.id }]),
   ]);
   const effMult = effectiveMultiplier(problem, now);
   const bountyMult = effectiveBountyMultiplier(problem);
   const verifiedArenaBest = verifiedBestMap.get(problem.id) ?? null;
+  const baselineSummary = baselineSummaryMap.get(problem.id) ?? {
+    reference_witness_hash: null,
+    reference_witness_score: null,
+    has_reference_witness: false,
+    witness_count: 0,
+  };
+  const referenceWitnessUrl = baselineSummary.reference_witness_hash
+    ? `/api/witnesses/${encodeURIComponent(baselineSummary.reference_witness_hash)}`
+    : null;
   const frontierStatus = classifyFrontierStatus(problem.objective, verifiedArenaBest, reviewed);
   return {
     ok: true,
@@ -1591,6 +1608,11 @@ async function getProblemDetail(
         units: reviewed.units,
         objective_convention: reviewed.objective_convention,
         verified_arena_best: verifiedArenaBest,
+        reference_witness_hash: baselineSummary.reference_witness_hash,
+        reference_witness_score: baselineSummary.reference_witness_score,
+        reference_witness_url: referenceWitnessUrl,
+        has_reference_witness: baselineSummary.has_reference_witness,
+        witness_count: baselineSummary.witness_count,
         theoretical_bound: problem.theoretical_limit ?? null,
         near_miss_k: problem.near_miss_k ?? 3,
         multiplier: problem.multiplier ?? 1,
@@ -1611,6 +1633,11 @@ async function getProblemDetail(
       units: reviewed.units,
       objective_convention: reviewed.objective_convention,
       verified_arena_best: verifiedArenaBest,
+      reference_witness_hash: baselineSummary.reference_witness_hash,
+      reference_witness_score: baselineSummary.reference_witness_score,
+      reference_witness_url: referenceWitnessUrl,
+      has_reference_witness: baselineSummary.has_reference_witness,
+      witness_count: baselineSummary.witness_count,
       theoretical_bound: problem.theoretical_limit ?? null,
       frontier_status: frontierStatus,
       lease: lease ?? null,
@@ -2409,23 +2436,176 @@ async function loadVerifiedArenaBestMap(
   if (problems.length === 0) return result;
   const objById = new Map(problems.map((p) => [p.id, p.objective]));
   const ids = Array.from(objById.keys());
-  const placeholders = ids.map(() => "?").join(", ");
+  const CHUNK_SIZE = 45;
   try {
-    const rows = await db
-      .prepare(
-        `SELECT problem_id, MIN(score) AS min_score, MAX(score) AS max_score FROM witnesses WHERE problem_id IN (${placeholders}) GROUP BY problem_id`
-      )
-      .bind(...ids)
-      .all<{ problem_id: string; min_score: number | null; max_score: number | null }>();
-    for (const r of rows.results) {
-      const obj = objById.get(r.problem_id);
-      const val = obj === "maximize" ? r.max_score : r.min_score;
-      result.set(r.problem_id, val !== null && val !== undefined && Number.isFinite(Number(val)) ? Number(val) : null);
+    for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+      const chunkIds = ids.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunkIds.map(() => "?").join(", ");
+      const rows = await db
+        .prepare(
+          `SELECT problem_id, MIN(score) AS min_score, MAX(score) AS max_score FROM witnesses WHERE problem_id IN (${placeholders}) AND handle != 'literature-reference' GROUP BY problem_id`
+        )
+        .bind(...chunkIds)
+        .all<{ problem_id: string; min_score: number | null; max_score: number | null }>();
+      for (const r of rows.results) {
+        const obj = objById.get(r.problem_id);
+        const val = obj === "maximize" ? r.max_score : r.min_score;
+        result.set(r.problem_id, val !== null && val !== undefined && Number.isFinite(Number(val)) ? Number(val) : null);
+      }
     }
   } catch {
     // Keep null defaults if witnesses lookup fails
   }
   return result;
+}
+
+interface WitnessBaselineSummary {
+  reference_witness_hash: string | null;
+  reference_witness_score: number | null;
+  has_reference_witness: boolean;
+  witness_count: number;
+}
+
+interface WitnessMetaRow {
+  hash: string;
+  problem_id: string;
+  handle: string;
+  score: number;
+  created_at: string;
+}
+
+interface ProblemWitnessBundle {
+  witnessCount: number;
+  bestArenaMeta: WitnessMetaRow | null;
+  verifiedArenaBest: number | null;
+  refMeta: WitnessMetaRow | null;
+  displayMeta: WitnessMetaRow | null;
+  displayWitness: WitnessRow | null;
+  isReferenceBaseline: boolean;
+}
+
+async function loadWitnessBaselineSummaryMap(
+  db: D1Database,
+  problems: Array<{ id: string }>
+): Promise<Map<string, WitnessBaselineSummary>> {
+  const result = new Map<string, WitnessBaselineSummary>();
+  for (const p of problems) {
+    result.set(p.id, {
+      reference_witness_hash: null,
+      reference_witness_score: null,
+      has_reference_witness: false,
+      witness_count: 0,
+    });
+  }
+  if (problems.length === 0) return result;
+  const ids = Array.from(new Set(problems.map((p) => p.id)));
+  const CHUNK_SIZE = 45;
+  try {
+    const counts = new Map<string, number>();
+    const litRef = new Map<string, WitnessMetaRow>();
+    const pubRef = new Map<string, WitnessMetaRow>();
+    for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+      const chunkIds = ids.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunkIds.map(() => "?").join(", ");
+      const rows = await db
+        .prepare(
+          `SELECT problem_id, hash, handle, score, created_at FROM witnesses WHERE problem_id IN (${placeholders}) ORDER BY created_at ASC`
+        )
+        .bind(...chunkIds)
+        .all<WitnessMetaRow>();
+      for (const r of rows.results) {
+        counts.set(r.problem_id, (counts.get(r.problem_id) ?? 0) + 1);
+        if (r.handle === "literature-reference") {
+          if (!litRef.has(r.problem_id)) litRef.set(r.problem_id, r);
+        } else {
+          const rev = getReviewedEntry(r.problem_id);
+          if (rev && Number(r.score) === rev.published_best && !pubRef.has(r.problem_id)) {
+            pubRef.set(r.problem_id, r);
+          }
+        }
+      }
+    }
+    for (const id of ids) {
+      const bestRef = litRef.get(id) ?? pubRef.get(id) ?? null;
+      const refScore =
+        bestRef && Number.isFinite(Number(bestRef.score)) ? Number(bestRef.score) : null;
+      result.set(id, {
+        reference_witness_hash: bestRef?.hash ?? null,
+        reference_witness_score: refScore,
+        has_reference_witness: Boolean(bestRef),
+        witness_count: counts.get(id) ?? 0,
+      });
+    }
+  } catch {
+    // Keep empty defaults if witnesses lookup fails
+  }
+  return result;
+}
+
+async function selectProblemWitnessBundle(
+  db: D1Database,
+  problem: Pick<ProblemRow, "id" | "objective">,
+  reviewed: ReviewedEntry,
+  needWitnessJson: boolean
+): Promise<ProblemWitnessBundle> {
+  const rowsRes = await db
+    .prepare(
+      "SELECT hash, problem_id, handle, score, created_at FROM witnesses WHERE problem_id = ? ORDER BY created_at ASC"
+    )
+    .bind(problem.id)
+    .all<WitnessMetaRow>()
+    .catch(() => ({ results: [] as WitnessMetaRow[] }));
+
+  const rows = rowsRes.results;
+  const arenaRows = rows
+    .filter((r) => r.handle !== "literature-reference")
+    .sort((a, b) => {
+      if (a.score !== b.score) {
+        return isStrictlyBetter(problem.objective, a.score, b.score) ? -1 : 1;
+      }
+      return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
+    });
+
+  const bestArenaMeta = arenaRows[0] ?? null;
+  const verifiedArenaBest =
+    bestArenaMeta && Number.isFinite(Number(bestArenaMeta.score))
+      ? Number(bestArenaMeta.score)
+      : null;
+  const refMeta =
+    rows.find((r) => r.handle === "literature-reference") ??
+    rows.find((r) => Number(r.score) === reviewed.published_best) ??
+    null;
+  const candidateAdvanceMeta =
+    bestArenaMeta && isStrictlyBetter(problem.objective, Number(bestArenaMeta.score), reviewed.published_best)
+      ? bestArenaMeta
+      : null;
+  const displayMeta = candidateAdvanceMeta ?? refMeta ?? bestArenaMeta;
+  const isReferenceBaseline = Boolean(
+    !candidateAdvanceMeta &&
+      refMeta &&
+      displayMeta &&
+      displayMeta.hash === refMeta.hash &&
+      (displayMeta.handle === "literature-reference" || Number(displayMeta.score) === reviewed.published_best)
+  );
+
+  let displayWitness: WitnessRow | null = null;
+  if (needWitnessJson && displayMeta) {
+    displayWitness = await db
+      .prepare("SELECT hash, problem_id, handle, score, witness_json, license, created_at FROM witnesses WHERE hash = ? LIMIT 1")
+      .bind(displayMeta.hash)
+      .first<WitnessRow>()
+      .catch(() => null);
+  }
+
+  return {
+    witnessCount: rows.length,
+    bestArenaMeta,
+    verifiedArenaBest,
+    refMeta,
+    displayMeta,
+    displayWitness,
+    isReferenceBaseline,
+  };
 }
 
 function creditRefUrl(pr: number, witnessHash: string | null | undefined, origin = ""): string {
@@ -4451,6 +4631,10 @@ interface EnrichedProblem extends ProblemRow {
   units: string;
   objective_convention: string;
   verified_arena_best: number | null;
+  reference_witness_hash: string | null;
+  reference_witness_score: number | null;
+  has_reference_witness: boolean;
+  witness_count: number;
   theoretical_bound: number | null;
   frontier_status: FrontierStatus;
   near_miss_k: number;
@@ -4599,12 +4783,21 @@ async function queryProblemsPage(
     const rev = getReviewedEntry(p.id);
     return rev !== null && rev.catalog_status === targetCatalogStatus;
   });
-  const verifiedBestMap = await loadVerifiedArenaBestMap(db, reviewedRows);
+  const [verifiedBestMap, baselineSummaryMap] = await Promise.all([
+    loadVerifiedArenaBestMap(db, reviewedRows),
+    loadWitnessBaselineSummaryMap(db, reviewedRows),
+  ]);
   const leaseMap = new Map(leasesRes.results.map((l) => [l.problem_id, l]));
 
   const problems: EnrichedProblem[] = reviewedRows.map((p) => {
     const reviewed = getReviewedEntry(p.id)!;
     const verifiedArenaBest = verifiedBestMap.get(p.id) ?? null;
+    const baselineSummary = baselineSummaryMap.get(p.id) ?? {
+      reference_witness_hash: null,
+      reference_witness_score: null,
+      has_reference_witness: false,
+      witness_count: 0,
+    };
     const frontierStatus = classifyFrontierStatus(p.objective, verifiedArenaBest, reviewed);
     const lease = leaseMap.get(p.id);
     const effMult = effectiveMultiplier(p, nowMs);
@@ -4620,6 +4813,10 @@ async function queryProblemsPage(
       units: reviewed.units,
       objective_convention: reviewed.objective_convention,
       verified_arena_best: verifiedArenaBest,
+      reference_witness_hash: baselineSummary.reference_witness_hash,
+      reference_witness_score: baselineSummary.reference_witness_score,
+      has_reference_witness: baselineSummary.has_reference_witness,
+      witness_count: baselineSummary.witness_count,
       theoretical_bound: p.theoretical_limit ?? null,
       frontier_status: frontierStatus,
       near_miss_k: p.near_miss_k ?? 3,
@@ -4664,6 +4861,11 @@ function renderProblemCardHtml(p: EnrichedProblem): string {
       ? `<span class="badge badge-proven-optimum">Solved Archive (Proven)</span>`
       : `<span class="badge badge-open">Open Frontier</span>`;
   const statusPill = frontierStatusBadgeHtml(p.frontier_status);
+  const refBadge = p.has_reference_witness
+    ? `<span class="badge badge-matched-lit">Verified Literature Reference Baseline</span>`
+    : p.catalog_status === "frontier" && p.witness_count === 0
+      ? `<span class="badge badge-bounty">+50 pt CC0 Reproduction Bounty — Submit First Verified Witness</span>`
+      : "";
   const leaseHtml = p.lease_holder
     ? `<span class="badge badge-leased">Leased: @${escHtml(p.lease_holder)}</span>`
     : `<span class="badge badge-free">Free</span>`;
@@ -4686,6 +4888,7 @@ function renderProblemCardHtml(p: EnrichedProblem): string {
       <span class="badge">${escHtml(p.field)}</span>
       ${catalogPill}
       ${statusPill}
+      ${refBadge}
       ${difficultyBadgeHtml(p.difficulty_score)}
       ${sprintBadge}
       ${bountyBadge}
@@ -5792,7 +5995,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       }
 
       const now = Date.now();
-      const [lease, notesRes, slicesRes, verifiedBestMap] = await Promise.all([
+      const [lease, notesRes, slicesRes, verifiedBestMap, baselineSummaryMap] = await Promise.all([
         env.DB.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE problem_id = ? AND expires_at > ?")
           .bind(problem.id, now)
           .first<LeasePublic>(),
@@ -5809,6 +6012,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           .bind(problem.id)
           .all<SliceRow>(),
         loadVerifiedArenaBestMap(env.DB, [{ id: problem.id, objective: problem.objective }]),
+        loadWitnessBaselineSummaryMap(env.DB, [{ id: problem.id }]),
       ]);
 
       const limitStr =
@@ -5843,6 +6047,12 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           : ["- (no cartographer slices yet)"];
 
       const verifiedArenaBest = verifiedBestMap.get(problem.id) ?? null;
+      const baselineSummary = baselineSummaryMap.get(problem.id) ?? {
+        reference_witness_hash: null,
+        reference_witness_score: null,
+        has_reference_witness: false,
+        witness_count: 0,
+      };
       const frontierStatus = classifyFrontierStatus(problem.objective, verifiedArenaBest, reviewed);
       const litStatusNote =
         frontierStatus === "candidate_advance"
@@ -5852,10 +6062,15 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             : frontierStatus === "matches_literature"
               ? `MATCHES PUBLISHED LITERATURE (reproduces ${reviewed.published_best} ${reviewed.units}; strictly beating ${reviewed.published_best} is a candidate_advance)`
               : verifiedArenaBest === null
-                ? `OPEN FRONTIER / NO OPENBOUNDS WITNESS VERIFIED YET (primary-source published_best = ${reviewed.published_best} ${reviewed.units})`
+                ? `OPEN FRONTIER / NO USER ARENA WITNESS YET (primary-source published_best = ${reviewed.published_best} ${reviewed.units})`
                 : `PRACTICE / ARENA BASELINE (verified ${verifiedArenaBest} vs published_best ${reviewed.published_best} ${reviewed.units})`;
 
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
+      const refWarmStartLine = baselineSummary.reference_witness_hash
+        ? `Download Baseline Witness JSON (Warm-Start): ${origin}/api/witnesses/${encodeURIComponent(baselineSummary.reference_witness_hash)}`
+        : reviewed.catalog_status === "frontier" && baselineSummary.witness_count === 0
+          ? `reproduction_bounty: +50 pt CC0 Reproduction Bounty — Submit First Verified Witness matching published_best=${reviewed.published_best}`
+          : `reference_baseline_json: none`;
       const brief = [
         `# OpenBounds Problem Brief: ${problem.id}`,
         `id: ${problem.id}`,
@@ -5872,6 +6087,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         `primary_citation_url: ${reviewed.primary_citation_url}`,
         `review_date: ${reviewed.review_date}`,
         `verified_arena_best: ${verifiedArenaBest !== null ? `${verifiedArenaBest} ${problem.unit}` : "none verified yet"}`,
+        `reference_witness_hash: ${baselineSummary.reference_witness_hash ?? "none"}`,
+        `reference_witness_score: ${baselineSummary.reference_witness_score !== null ? `${baselineSummary.reference_witness_score} ${problem.unit}` : "none"}`,
+        refWarmStartLine,
         `frontier_status: ${frontierStatus}`,
         `frontier_note: ${litStatusNote}`,
         `theoretical_limit: ${limitStr}`,
@@ -6086,25 +6304,25 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       if (!fmt) {
         return json({ error: "invalid_format", message: "format must be c, python, verilog, or json." }, 400);
       }
-      const problem = await env.DB.prepare("SELECT id, title, family, unit, catalog_status FROM problems WHERE id = ?")
+      const problem = await env.DB.prepare("SELECT id, title, family, unit, objective, catalog_status FROM problems WHERE id = ?")
         .bind(problemId)
-        .first<Pick<ProblemRow, "id" | "title" | "family" | "unit" | "catalog_status">>();
+        .first<Pick<ProblemRow, "id" | "title" | "family" | "unit" | "objective" | "catalog_status">>();
       if (!problem) return json({ error: "not_found" }, 404);
-      if (isQuarantinedProblem(problem.id, problem.catalog_status)) {
+      const reviewed = getReviewedEntry(problem.id);
+      if (!reviewed || isQuarantinedProblem(problem.id, problem.catalog_status)) {
         return quarantinedDetailJsonResponse(problem.id);
       }
       if (fmt === "verilog" && !isGateCircuitProblem(problem)) {
         return json({ error: "invalid_format", message: "Verilog export is only supported for gate-circuit problems." }, 400);
       }
-      const row = await env.DB.prepare(
-        "SELECT * FROM witnesses WHERE problem_id = ? ORDER BY created_at DESC LIMIT 1"
-      )
-        .bind(problemId)
-        .first<WitnessRow>();
-      if (!row) {
+      const bundle = await selectProblemWitnessBundle(env.DB, problem, reviewed, true);
+      if (!bundle.displayWitness) {
         return json({ error: "not_found", message: `No archived witness found for ${problemId}.` }, 404);
       }
-      return buildWitnessExportResponse(env, row, problem, fmt, url);
+      return buildWitnessExportResponse(env, bundle.displayWitness, problem, fmt, url, {
+        isReferenceBaseline: bundle.isReferenceBaseline,
+        primaryCitationLabel: reviewed.primary_citation_label,
+      });
     }
 
     if (path.startsWith("/api/problems/") && req.method === "GET") {
@@ -7082,27 +7300,27 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       };
 
       if (requestedSuite) {
-        const spec = PINNED_SUITES_V1.suites[requestedSuite];
+        const spec = PINNED_SUITES_V2.suites[requestedSuite];
         if (!spec) {
           return json({ error: "not_found", message: `Unknown suite: ${requestedSuite}` }, 404);
         }
         return json({
-          version: PINNED_SUITES_V1.version,
-          updated_at: PINNED_SUITES_V1.updated_at,
-          curator: PINNED_SUITES_V1.curator,
+          version: PINNED_SUITES_V2.version,
+          updated_at: PINNED_SUITES_V2.updated_at,
+          curator: PINNED_SUITES_V2.curator,
           suite: enrichSuite(spec),
         });
       }
 
       const enrichedSuites: Record<string, ReturnType<typeof enrichSuite>> = {};
-      for (const [k, spec] of Object.entries(PINNED_SUITES_V1.suites)) {
+      for (const [k, spec] of Object.entries(PINNED_SUITES_V2.suites)) {
         enrichedSuites[k] = enrichSuite(spec);
       }
 
       return json({
-        version: PINNED_SUITES_V1.version,
-        updated_at: PINNED_SUITES_V1.updated_at,
-        curator: PINNED_SUITES_V1.curator,
+        version: PINNED_SUITES_V2.version,
+        updated_at: PINNED_SUITES_V2.updated_at,
+        curator: PINNED_SUITES_V2.curator,
         offline_runner: "python tools/eval_suite.py --suite openbounds-core-50 --submissions-dir ./out",
         suites: enrichedSuites,
       });
@@ -7206,13 +7424,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         <div class="card" style="margin-bottom:24px;" id="pinned-suites-card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
             <div>
-              <h2 style="margin:0;">Pinned Reproducible Benchmark Suites (<code>v1</code>)</h2>
-              <p class="muted" style="margin:4px 0 0;font-size:0.86rem;">Curated static problem sets with pinned baselines &amp; targets for deterministic offline RL/agent evaluation.</p>
+              <h2 style="margin:0;">Pinned Reproducible Benchmark Suites (<code>v2</code>)</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.86rem;">Curated static problem sets with pinned baselines &amp; targets for deterministic offline RL/agent evaluation (100% live primary-cited problems).</p>
             </div>
             <a class="btn btn-secondary" href="/api/suites">GET /api/suites</a>
           </div>
           <div class="domain-strip" style="margin-bottom:14px;">
-            ${Object.values(PINNED_SUITES_V1.suites)
+            ${Object.values(PINNED_SUITES_V2.suites)
               .map(
                 (s) => `<div class="domain-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
@@ -7235,7 +7453,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         <details class="card" style="margin-bottom:24px;" id="cite-benchmarks-card">
           <summary style="cursor:pointer;font-family:var(--font-display);font-weight:600;font-size:1.04rem;list-style:none;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
             <span>Cite OpenBounds Benchmarks (Optional &middot; CC0-1.0)</span>
-            <span class="badge badge-open">BibTeX &middot; v1 Suites</span>
+            <span class="badge badge-open">BibTeX &middot; v2 Suites</span>
           </summary>
           <div style="margin-top:14px;">
             <p class="muted" style="font-size:0.86rem;margin-bottom:10px;">
@@ -7636,8 +7854,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
       const now = Date.now();
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
-      const citeOrderDir = problem.objective === "minimize" ? "ASC" : "DESC";
-      const [lease, credits, notesRes, slicesRes, latestWitness, bestWitnessForCite, extBounty] = await Promise.all([
+      const [lease, credits, notesRes, slicesRes, witnessBundle, extBounty] = await Promise.all([
         env.DB.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE problem_id = ? AND expires_at > ?")
           .bind(problem.id, now)
           .first<LeasePublic>(),
@@ -7659,19 +7876,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         )
           .bind(problem.id)
           .all<SliceRow>(),
-        env.DB.prepare(
-          "SELECT hash, problem_id, handle, score, witness_json, license, created_at " +
-            "FROM witnesses WHERE problem_id = ? ORDER BY created_at DESC LIMIT 1"
-        )
-          .bind(problem.id)
-          .first<WitnessRow>()
-          .catch(() => null),
-        env.DB.prepare(
-          `SELECT hash, handle, score, created_at FROM witnesses WHERE problem_id = ? ORDER BY score ${citeOrderDir}, created_at DESC LIMIT 1`
-        )
-          .bind(problem.id)
-          .first<Pick<WitnessRow, "hash" | "handle" | "score" | "created_at">>()
-          .catch(() => null),
+        selectProblemWitnessBundle(env.DB, problem, reviewed, true),
         env.DB.prepare(
           "SELECT id, problem_id, sponsor_name, sponsor_url, amount_label, target_score, rules_url, status, created_at " +
             "FROM external_bounties WHERE problem_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1"
@@ -7681,10 +7886,12 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           .catch(() => null),
       ]);
 
-      const verifiedArenaBest =
-        bestWitnessForCite && Number.isFinite(Number(bestWitnessForCite.score))
-          ? Number(bestWitnessForCite.score)
-          : null;
+      const verifiedArenaBest = witnessBundle.verifiedArenaBest;
+      const bestWitnessForCite = witnessBundle.bestArenaMeta;
+      const latestWitness = witnessBundle.displayWitness;
+      const refWitnessMeta = witnessBundle.refMeta;
+      const isReferenceBaseline = witnessBundle.isReferenceBaseline;
+      const totalWitnessCount = witnessBundle.witnessCount;
       const frontierStatus = classifyFrontierStatus(problem.objective, verifiedArenaBest, reviewed);
       const headroom =
         problem.theoretical_limit !== null && problem.theoretical_limit !== undefined
@@ -7815,6 +8022,16 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const citationLinkHtml = safeCitUrl
         ? `<a href="${escHtml(safeCitUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(reviewed.primary_citation_label)}</a>`
         : escHtml(reviewed.primary_citation_label);
+      const warmStartHash = refWitnessMeta ? refWitnessMeta.hash : latestWitness ? latestWitness.hash : null;
+      const warmStartHref = warmStartHash ? `/api/witnesses/${encodeURIComponent(warmStartHash)}` : null;
+      const refStatusHeroBadge = refWitnessMeta
+        ? `<span class="badge badge-matched-lit">Verified Literature Reference Baseline</span>`
+        : reviewed.catalog_status === "frontier" && totalWitnessCount === 0
+          ? `<span class="badge badge-bounty">+50 pt CC0 Reproduction Bounty — Submit First Verified Witness</span>`
+          : "";
+      const warmStartHeroBtn = warmStartHref
+        ? `<a class="badge badge-open" href="${escHtml(warmStartHref)}" target="_blank" rel="noopener noreferrer">Download Baseline Witness JSON (Warm-Start)</a>`
+        : "";
       const literatureCardHtml = `<div class="card">
         <div class="muted" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
           <span>Published Primary-Source Best</span>
@@ -7822,6 +8039,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         </div>
         <div class="num accent">${escHtml(reviewed.published_best)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(reviewed.units)}</span></div>
         <div class="muted" style="font-size:0.78rem;margin-top:6px;">Source: ${citationLinkHtml} &middot; Reviewed ${escHtml(reviewed.review_date)}</div>
+        ${
+          refWitnessMeta
+            ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;"><span class="badge badge-matched-lit">Verified Literature Reference Baseline</span><a class="badge badge-open" href="${escHtml(`/api/witnesses/${encodeURIComponent(refWitnessMeta.hash)}`)}" target="_blank" rel="noopener noreferrer">Download Baseline Witness JSON (Warm-Start)</a></div>`
+            : reviewed.catalog_status === "frontier" && totalWitnessCount === 0
+              ? `<div style="margin-top:8px;"><span class="badge badge-bounty">+50 pt CC0 Reproduction Bounty — Submit First Verified Witness</span></div>`
+              : ""
+        }
       </div>`;
       const lineageHtml = renderBreakthroughLineageHtml(problem, credits.results);
       const nextTierHtml =
@@ -7946,10 +8170,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             <div>
               <h3 style="margin:0;">Engineering Blueprint Diagram</h3>
               <div class="muted" style="font-size:0.84rem;margin-top:3px;">
-                <strong>${escHtml(diagram.title)}</strong> &middot; ${escHtml(diagram.subtitle)}
+                <strong>${escHtml(diagram.title)}</strong> &middot; ${escHtml(diagram.subtitle)}${isReferenceBaseline ? " &middot; Literature Reference Construction (Not a User Score)" : ""}
               </div>
             </div>
-            <span class="badge badge-open">Live SVG Render</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              ${isReferenceBaseline ? `<span class="badge badge-matched-lit">Verified Literature Reference Baseline</span>` : ""}
+              <span class="badge badge-open">Live SVG Render</span>
+            </div>
           </div>
           <div class="blueprint-svg-wrap" style="overflow-x:auto;border-radius:10px;border:1px solid var(--border);background:#070b14;padding:8px;">
             ${diagram.svg}
@@ -7965,6 +8192,12 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             unit: problem.unit,
             witness_hash: latestWitness.hash,
             origin,
+            ...(isReferenceBaseline
+              ? {
+                  is_reference_baseline: true,
+                  primary_citation_label: reviewed.primary_citation_label,
+                }
+              : {}),
           },
           parsedLatest,
           "c"
@@ -7972,16 +8205,22 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         exportFileBase = preC.filename.replace(/\.h$/, "") || exportFileBase;
         const initialDownloadHref = `/api/problems/${encodedProblemId}/export?format=c&download=1`;
         const initialCurlCmd = `curl -fsSL "${origin}/api/problems/${encodedProblemId}/export?format=c" -o ${preC.filename}`;
+        const exportWarmStartHref = warmStartHref || `/api/witnesses/${encodeURIComponent(latestWitness.hash)}`;
         exportCardHtml = `
+        <div id="export-card">
         <div class="card" style="margin-bottom:20px;" id="dropin-export-card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
             <div>
-              <h3 style="margin:0;">Drop-In Production Code (CC0 1.0 Public Domain)</h3>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                <h3 style="margin:0;">Drop-In Production Code (CC0 1.0 Public Domain)</h3>
+                ${isReferenceBaseline ? `<span class="badge badge-matched-lit">Verified Literature Reference Baseline</span>` : ""}
+              </div>
               <div class="muted" style="font-size:0.84rem;margin-top:3px;">
-                Verified score <strong>${escHtml(latestWitness.score)} ${escHtml(problem.unit)}</strong> &middot; SHA-256 <code>${escHtml(latestWitness.hash.slice(0, 12))}</code> &middot; Zero attribution required.
+                ${isReferenceBaseline ? "Verified Literature Reference Baseline (not a user Arena score)" : "Verified Arena Blueprint"} &middot; Score <strong>${escHtml(latestWitness.score)} ${escHtml(problem.unit)}</strong> &middot; SHA-256 <code>${escHtml(latestWitness.hash.slice(0, 12))}</code> &middot; Zero attribution required.
               </div>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <a class="btn btn-secondary" id="download-warmstart-btn" href="${escHtml(exportWarmStartHref)}" target="_blank" rel="noopener noreferrer">Download Baseline Witness JSON (Warm-Start)</a>
               <button type="button" class="btn btn-secondary" id="copy-export-code-btn">Copy Code</button>
               <a class="btn btn-primary" id="download-export-btn" href="${escHtml(initialDownloadHref)}" download="${escHtml(preC.filename)}">Download File</a>
             </div>
@@ -7997,6 +8236,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             <code id="export-curl-cmd" style="font-size:0.78rem;">${escHtml(initialCurlCmd)}</code>
             <button type="button" class="btn btn-secondary" id="copy-export-curl-btn">Copy curl</button>
           </div>
+        </div>
         </div>`;
       }
 
@@ -8073,6 +8313,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
               ${bountyBadge}
               ${catalogStatusBadge}
               ${frontierStatusPill}
+              ${refStatusHeroBadge}
+              ${warmStartHeroBtn}
               ${nextTierHtml}
               ${leaseHtml}
               <span class="badge badge-curator" id="demand-badge"><span id="demand-votes-count">${escHtml(problem.demand_votes ?? 0)}</span> Demand Signals &middot; ${escHtml(problem.downloads_count ?? 0)} Blueprint Downloads</span>
@@ -10892,6 +11134,11 @@ python -m unittest tests/test_verifiers.py -v</pre>
           var catalogPill = p.catalog_status === 'solved'
             ? '<span class="badge badge-proven-optimum">Solved Archive (Proven)</span>'
             : '<span class="badge badge-open">Open Frontier</span>';
+          var refPill = p.has_reference_witness
+            ? '<span class="badge badge-matched-lit">Verified Literature Reference Baseline</span>'
+            : (p.catalog_status === 'frontier' && Number(p.witness_count || 0) === 0
+                ? '<span class="badge badge-bounty">+50 pt CC0 Reproduction Bounty — Submit First Verified Witness</span>'
+                : '');
           var leaseHtml = p.lease_holder
             ? '<span class="badge badge-leased">Leased: @' + escHtml(p.lease_holder) + '</span>'
             : '<span class="badge badge-free">Free</span>';
@@ -10912,6 +11159,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
             + '<span class="badge">' + escHtml(p.field) + '</span>'
             + catalogPill
             + frontierBadgeHtml(p.frontier_status)
+            + refPill
             + diffBadgeHtml(p.difficulty_score || p.difficulty)
             + sprintBadge + bountyBadge
             + '</div>'

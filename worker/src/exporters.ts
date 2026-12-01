@@ -13,6 +13,8 @@ export interface WitnessExportMeta {
   unit: string;
   witness_hash: string;
   origin: string;
+  is_reference_baseline?: boolean;
+  primary_citation_label?: string;
 }
 
 export interface WitnessExportResult {
@@ -252,6 +254,12 @@ export function formatWitnessExport(
             score: meta.score,
             unit: meta.unit,
             witness_hash: meta.witness_hash,
+            ...(meta.is_reference_baseline
+              ? {
+                  baseline_kind: "literature_reference",
+                  ...(meta.primary_citation_label ? { primary_citation: meta.primary_citation_label } : {}),
+                }
+              : {}),
             source: sourceUrl,
             witness,
           },
@@ -270,6 +278,13 @@ export function formatWitnessExport(
     `Problem: ${cleanCommentText(meta.problem_id)} - ${cleanCommentText(meta.title)}`,
     `Family:  ${cleanCommentText(family || "general")}`,
     `Score:   ${scoreStr}`,
+    ...(meta.is_reference_baseline
+      ? [
+          `Baseline: Verified Literature Reference Baseline${
+            meta.primary_citation_label ? ` (${cleanCommentText(meta.primary_citation_label)})` : ""
+          }`,
+        ]
+      : []),
     `SHA-256: ${cleanCommentText(meta.witness_hash)}`,
     `Source:  ${cleanCommentText(sourceUrl)}`,
     "License: CC0 1.0 Universal - zero attribution required.",

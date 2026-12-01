@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -72,7 +73,7 @@ class FakeHttpResponse:
 class SuitesTests(unittest.TestCase):
     def test_suites_schema_counts_uniqueness_and_verifiers(self):
         doc = eval_suite.load_suites()
-        self.assertEqual(doc.get("version"), "v1")
+        self.assertEqual(doc.get("version"), "v2")
         self.assertEqual(doc.get("curator"), "advancedsuperintelligence")
 
         expected_counts = {
@@ -122,7 +123,9 @@ class SuitesTests(unittest.TestCase):
         # Core-50 domain & difficulty balance assertions
         core = suites_by_id["openbounds-core-50"]["problems"]
         core_fields = {p["field"] for p in core}
-        self.assertEqual(len(core_fields), 11, f"expected all 11 domains in core-50, got {sorted(core_fields)}")
+        self.assertEqual(len(core_fields), 9, f"expected all 9 reviewed domains in core-50, got {sorted(core_fields)}")
+        core_fams = {p["family"] for p in core}
+        self.assertEqual(len(core_fams), 12, f"expected all 12 reviewed families in core-50, got {sorted(core_fams)}")
         core_tiers = {}
         for p in core:
             t = p.get("tier")
@@ -133,16 +136,54 @@ class SuitesTests(unittest.TestCase):
 
         # Specialized suite family checks
         compute_fams = {p["family"] for p in suites_by_id["openbounds-compute-20"]["problems"]}
-        self.assertEqual(compute_fams, {"sorting-network", "matmul-tensor", "xor-circuit", "addition-chain"})
+        self.assertEqual(compute_fams, {"sorting-network", "matmul-tensor", "gate-circuit", "covering-array"})
 
         comms_fams = {p["family"] for p in suites_by_id["openbounds-comms-20"]["problems"]}
         self.assertEqual(
             comms_fams,
-            {"labs", "ternary-psl", "constant-weight-code", "binary-code", "golomb", "sidon", "dts"},
+            {"labs", "binary-code", "constant-weight-code", "golomb", "sidon"},
         )
 
         ops_fams = {p["family"] for p in suites_by_id["openbounds-ops-15"]["problems"]}
-        self.assertEqual(ops_fams, {"covering-array", "flowshop", "datacenter-graph"})
+        self.assertEqual(ops_fams, {"covering-array", "ramsey", "schur", "capset", "golomb", "sidon"})
+
+    def test_suites_zero_quarantined_problems_and_worker_sync(self):
+        with open(os.path.join(ROOT, "worker", "src", "literature.ts"), encoding="utf-8") as f:
+            lit_src = f.read()
+        block_match = re.search(
+            r"export const REVIEWED_CATALOG:\s*Record<string,\s*ReviewedEntry>\s*=\s*\{(.*?)\n\};",
+            lit_src,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(block_match, "Could not locate REVIEWED_CATALOG in worker/src/literature.ts")
+        reviewed_ids = set(re.findall(r'^\s+"([a-z0-9-]+)":\s*\{', block_match.group(1), re.MULTILINE))
+        self.assertEqual(len(reviewed_ids), 116, f"Expected 116 reviewed problems, parsed {len(reviewed_ids)}")
+
+        doc = eval_suite.load_suites()
+        quarantined: list[tuple[str, str]] = []
+        for suite in eval_suite.iter_suites(doc):
+            for entry in suite["problems"]:
+                if entry["id"] not in reviewed_ids:
+                    quarantined.append((suite["id"], entry["id"]))
+        self.assertEqual(quarantined, [], f"Quarantined problem IDs found in suites.json: {quarantined}")
+
+        with open(os.path.join(ROOT, "worker", "src", "index.ts"), encoding="utf-8") as f:
+            worker_src = f.read()
+        suite_match = re.search(
+            r"const PINNED_SUITES_V2:\s*PinnedSuitesManifest\s*=\s*(\{.*?\n\});",
+            worker_src,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(suite_match, "Could not locate PINNED_SUITES_V2 in worker/src/index.ts")
+        worker_doc = json.loads(suite_match.group(1))
+        self.assertEqual(worker_doc.get("version"), doc.get("version"))
+        self.assertEqual(set(worker_doc["suites"].keys()), set(doc["suites"].keys()))
+        for sid, suite in doc["suites"].items():
+            self.assertEqual(
+                [p["id"] for p in worker_doc["suites"][sid]["problems"]],
+                [p["id"] for p in suite["problems"]],
+                f"Worker suite {sid} out of sync with problems/suites.json",
+            )
 
     def test_eval_suite_cli_list(self):
         buf = io.StringIO()
@@ -172,9 +213,9 @@ class SuitesTests(unittest.TestCase):
                     f,
                 )
 
-            # 3. Invalid witness: addition-chain-127-upper (invalid chain -> 0.0)
-            with open(os.path.join(tmpdir, "addition-chain-127-upper.json"), "w", encoding="utf-8") as f:
-                json.dump({"chain": [1, 2, 5, 127]}, f)
+            # 3. Invalid witness: gate-aes-sbox8-upper (empty netlist -> 0.0)
+            with open(os.path.join(tmpdir, "gate-aes-sbox8-upper.json"), "w", encoding="utf-8") as f:
+                json.dump({"gates": []}, f)
 
             json_out = os.path.join(tmpdir, "report.json")
             buf = io.StringIO()
@@ -219,12 +260,12 @@ class SuitesTests(unittest.TestCase):
             self.assertEqual(by_id["sorting-network-n8-upper"]["raw_score"], 19)
             self.assertAlmostEqual(by_id["sorting-network-n8-upper"]["normalized_score"], 62.5, places=9)
 
-            self.assertFalse(by_id["addition-chain-127-upper"]["verified"])
-            self.assertEqual(by_id["addition-chain-127-upper"]["status"], "invalid")
-            self.assertEqual(by_id["addition-chain-127-upper"]["normalized_score"], 0.0)
+            self.assertFalse(by_id["gate-aes-sbox8-upper"]["verified"])
+            self.assertEqual(by_id["gate-aes-sbox8-upper"]["status"], "invalid")
+            self.assertEqual(by_id["gate-aes-sbox8-upper"]["normalized_score"], 0.0)
 
-            self.assertEqual(by_id["xor-circuit-n8-s1-upper"]["status"], "missing")
-            self.assertEqual(by_id["xor-circuit-n8-s1-upper"]["normalized_score"], 0.0)
+            self.assertEqual(by_id["ca-t2-k21-v3-upper"]["status"], "missing")
+            self.assertEqual(by_id["ca-t2-k21-v3-upper"]["normalized_score"], 0.0)
 
             # Also verify against openbounds-core-50
             with mock.patch("urllib.request.urlopen", side_effect=AssertionError("network call forbidden")):
