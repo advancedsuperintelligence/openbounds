@@ -35,10 +35,10 @@ const LEASE_TTL_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_SUBMIT_BYTES = 512 * 1024;
 const MAX_VERIFY_BYTES = 128 * 1024;
-const VERIFY_RATE_LIMIT_PER_HOUR = 60;
-const SUBMIT_RATE_LIMIT_PER_HOUR = 30;
+const VERIFY_RATE_LIMIT_PER_HOUR = 1000;
+const SUBMIT_RATE_LIMIT_PER_HOUR = 600;
 const BATCH_MAX_ITEMS = 20;
-const BATCH_RATE_LIMIT_ITEMS_PER_HOUR = 60;
+const BATCH_RATE_LIMIT_ITEMS_PER_HOUR = 1000;
 const NEAR_MISS_HASH_CAP = 20;
 const JWKS_URL = "https://token.actions.githubusercontent.com/.well-known/jwks";
 const HANDLE_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
@@ -1790,8 +1790,8 @@ async function executeDeskNote(
   )
     .bind(ipHash, oneHourAgo)
     .first<{ n: number }>();
-  if ((recent?.n ?? 0) >= 10) {
-    return { ok: false, status: 429, body: { error: "rate_limited", message: "Rate limit exceeded (max 10 notes per hour)." } };
+  if ((recent?.n ?? 0) >= 120) {
+    return { ok: false, status: 429, body: { error: "rate_limited", message: "Rate limit exceeded (max 120 notes per hour)." } };
   }
 
   const createdAt = new Date().toISOString();
@@ -1871,11 +1871,11 @@ async function executeDeskSlice(
   )
     .bind(ipHash, oneHourAgo)
     .first<{ n: number }>();
-  if ((recent?.n ?? 0) >= 15) {
+  if ((recent?.n ?? 0) >= 120) {
     return {
       ok: false,
       status: 429,
-      body: { error: "rate_limited", message: "Rate limit exceeded (max 15 slice certificates per hour)." },
+      body: { error: "rate_limited", message: "Rate limit exceeded (max 120 slice certificates per hour)." },
     };
   }
 
