@@ -1,0 +1,53 @@
+name: upstream-freshness
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check upstream literature bounds
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          python tools/check_freshness.py --markdown --fail-on-stale > freshness_report.md
+          EXIT_CODE=$?
+          set -e
+          cat freshness_report.md
+          if [ "$EXIT_CODE" -eq 0 ]; then
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          elif [ "$EXIT_CODE" -eq 1 ]; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Freshness check failed unexpectedly with exit code $EXIT_CODE"
+            exit "$EXIT_CODE"
+          fi
+      - name: Open or update GitHub Issue on stale bounds
+        if: steps.check.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          TITLE="[Freshness Alert] Upstream OpenBounds literature bounds updated"
+          EXISTING=$(gh issue list --repo "$REPO" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1)
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$REPO" --body-file freshness_report.md
+          else
+            gh issue create --repo "$REPO" --title "$TITLE" --body-file freshness_report.md
+          fi
+      - name: Clean pass
+        if: steps.check.outputs.stale == 'false'
+        run: echo "All checked OpenBounds literature bounds match upstream sources."
