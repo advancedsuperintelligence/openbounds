@@ -9,6 +9,7 @@ import datetime
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import sys
@@ -174,6 +175,13 @@ def load_family_verifier(verifier_name: str):
     return mod.verify
 
 
+def effective_record_delta(delta: int) -> int:
+    """Apply diminishing-returns cap above delta=10 to prevent loose-baseline delta farming."""
+    if delta <= 10:
+        return delta
+    return 10 + math.floor(math.sqrt(delta - 10) * 2)
+
+
 def compute_points(
     problem: dict,
     score: int,
@@ -184,7 +192,8 @@ def compute_points(
     obj = problem["objective"]
     delta = (score - best) if obj == "maximize" else (best - score)
     if delta > 0:
-        pts = problem["base_points"] + delta * problem["step_points"]
+        eff_delta = effective_record_delta(delta)
+        pts = problem["base_points"] + eff_delta * problem["step_points"]
         return pts, delta
     if delta == 0 and is_tie:
         tie_pts = max(1, problem["base_points"] // 4)

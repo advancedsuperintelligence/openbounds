@@ -52,13 +52,15 @@ CREATE TABLE IF NOT EXISTS credits (
   parent_witness TEXT,
   strategy_tags TEXT,
   headline TEXT,
-  impact_summary TEXT
+  impact_summary TEXT,
+  provenance TEXT NOT NULL DEFAULT 'community'
 );
 
 CREATE INDEX IF NOT EXISTS idx_credits_handle ON credits(handle);
 CREATE INDEX IF NOT EXISTS idx_credits_problem ON credits(problem_id);
 CREATE INDEX IF NOT EXISTS idx_credits_credited_at ON credits(credited_at);
 CREATE INDEX IF NOT EXISTS idx_credits_weight_class ON credits(weight_class);
+CREATE INDEX IF NOT EXISTS idx_credits_provenance ON credits(provenance);
 
 CREATE TABLE IF NOT EXISTS leases (
   problem_id TEXT PRIMARY KEY,
@@ -173,3 +175,17 @@ CREATE TABLE IF NOT EXISTS demand_limits (
 );
 
 CREATE INDEX IF NOT EXISTS idx_demand_limits_ip ON demand_limits(ip_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS external_bounties (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  problem_id TEXT NOT NULL,
+  sponsor_name TEXT NOT NULL,
+  sponsor_url TEXT NOT NULL,
+  amount_label TEXT NOT NULL,
+  target_score INTEGER,
+  rules_url TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_external_bounties_problem ON external_bounties(problem_id, status);

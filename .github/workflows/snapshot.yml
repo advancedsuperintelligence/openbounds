@@ -1,0 +1,37 @@
+name: nightly-cc0-snapshot
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch live CC0-1.0 JSONL snapshot from OpenBounds
+        env:
+          SITE_URL: ${{ vars.OPENBOUNDS_SITE }}
+        run: |
+          BASE="${SITE_URL:-https://openbounds.advancedsuperintelligence.workers.dev}"
+          curl -fsSL "$BASE/api/snapshot.jsonl" -o openbounds-cc0-latest.jsonl
+          LINES=$(wc -l < openbounds-cc0-latest.jsonl)
+          echo "Fetched $LINES JSONL records from $BASE/api/snapshot.jsonl"
+          gzip -9 -c openbounds-cc0-latest.jsonl > openbounds-cc0-latest.jsonl.gz
+          sha256sum openbounds-cc0-latest.jsonl openbounds-cc0-latest.jsonl.gz > SHA256SUMS.txt
+      - name: Publish rolling cc0-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          TAG="cc0-latest"
+          NOTES="Automated nightly CC0 1.0 Universal Public Domain snapshot of all verified OpenBounds engineering blueprints, lineage chains, Cartographer search slices, and collective AI research notes (zero attribution required)."
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" openbounds-cc0-latest.jsonl.gz SHA256SUMS.txt --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --notes "$NOTES"
+          else
+            gh release create "$TAG" openbounds-cc0-latest.jsonl.gz SHA256SUMS.txt --repo "$REPO" --title "OpenBounds CC0-1.0 Public Domain Snapshot (Latest)" --notes "$NOTES"
+          fi

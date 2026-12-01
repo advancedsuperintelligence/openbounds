@@ -18,16 +18,20 @@ import {
   sortBadgesByTier,
 } from "./badges";
 import { canonicalJsonString, verifyWitnessEdge } from "./verifiers";
+import { ExportFormat, formatWitnessExport } from "./exporters";
 
 export interface Env {
   DB: D1Database;
   GITHUB_REPO: string;
+  LAB_KEYS_JSON?: string;
 }
 
 const LEASE_TTL_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_SUBMIT_BYTES = 512 * 1024;
 const SUBMIT_RATE_LIMIT_PER_HOUR = 30;
+const BATCH_MAX_ITEMS = 20;
+const BATCH_RATE_LIMIT_ITEMS_PER_HOUR = 60;
 const NEAR_MISS_HASH_CAP = 20;
 const JWKS_URL = "https://token.actions.githubusercontent.com/.well-known/jwks";
 const HANDLE_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
@@ -96,6 +100,18 @@ interface WitnessRow {
   created_at: string;
 }
 
+interface ExternalBountyRow {
+  id: number;
+  problem_id: string;
+  sponsor_name: string;
+  sponsor_url: string;
+  amount_label: string;
+  target_score: number | null;
+  rules_url: string;
+  status: string;
+  created_at: string;
+}
+
 interface CreditRow {
   pr: number;
   problem_id: string;
@@ -117,6 +133,7 @@ interface CreditRow {
   strategy_tags?: string | null;
   headline?: string | null;
   impact_summary?: string | null;
+  provenance?: string | null;
   problem_title?: string | null;
   unit?: string | null;
   objective?: string | null;
@@ -211,6 +228,7 @@ interface LeaderboardEntry {
   agent: string | null;
   model: string | null;
   solver: string | null;
+  provenance: "oidc" | "lab" | "community";
   last_at: string | null;
 }
 
@@ -273,6 +291,479 @@ function svgResponse(svg: string, status = 200): Response {
       "access-control-allow-origin": "*",
     },
   });
+}
+
+function escXml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function safeHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
+async function loadActiveExternalBountiesMap(db: D1Database): Promise<Map<string, ExternalBountyRow>> {
+  const map = new Map<string, ExternalBountyRow>();
+  try {
+    const res = await db
+      .prepare(
+        "SELECT id, problem_id, sponsor_name, sponsor_url, amount_label, target_score, rules_url, status, created_at " +
+          "FROM external_bounties WHERE status = 'active' ORDER BY id DESC"
+      )
+      .all<ExternalBountyRow>();
+    for (const row of res.results) {
+      if (row.problem_id && !map.has(row.problem_id)) {
+        map.set(row.problem_id, row);
+      }
+    }
+  } catch {
+    // Ignore if external_bounties table not yet migrated
+  }
+  return map;
+}
+
+function parseExportFormat(raw: string | null): ExportFormat | null {
+  const fmt = (raw ?? "c").trim().toLowerCase();
+  if (fmt === "c" || fmt === "python" || fmt === "json") return fmt;
+  return null;
+}
+
+async function buildWitnessExportResponse(
+  env: Env,
+  row: WitnessRow,
+  problem: Pick<ProblemRow, "id" | "title" | "family" | "unit"> | null,
+  format: ExportFormat,
+  url: URL
+): Promise<Response> {
+  let parsed: Record<string, unknown> = {};
+  try {
+    const raw = JSON.parse(row.witness_json);
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      parsed = raw as Record<string, unknown>;
+    }
+  } catch {
+    parsed = {};
+  }
+  try {
+    await env.DB.prepare("UPDATE problems SET downloads_count = downloads_count + 1 WHERE id = ?")
+      .bind(row.problem_id)
+      .run();
+  } catch {
+    // Ignore if downloads_count column not yet migrated
+  }
+  const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
+  const exported = formatWitnessExport(
+    {
+      problem_id: row.problem_id,
+      title: problem?.title || row.problem_id,
+      family: problem?.family || "",
+      score: row.score,
+      unit: problem?.unit || "",
+      witness_hash: row.hash,
+      origin,
+    },
+    parsed,
+    format
+  );
+  const isDownload = url.searchParams.get("download") === "1" || url.searchParams.get("download") === "true";
+  const safeFilename = exported.filename.replace(/"/g, "");
+  return new Response(exported.code, {
+    status: 200,
+    headers: {
+      "content-type": exported.contentType,
+      "content-disposition": `${isDownload ? "attachment" : "inline"}; filename="${safeFilename}"`,
+      "access-control-allow-origin": "*",
+    },
+  });
+}
+
+async function readBoundedJsonObject(
+  req: Request
+): Promise<{ ok: true; payload: Record<string, unknown> } | { ok: false; response: Response }> {
+  const contentLenHeader = req.headers.get("content-length");
+  if (contentLenHeader) {
+    const declaredLen = Number(contentLenHeader);
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_SUBMIT_BYTES) {
+      return {
+        ok: false,
+        response: json(
+          {
+            error: "payload_too_large",
+            message: `Request body exceeds maximum size of ${MAX_SUBMIT_BYTES} bytes (512 KB).`,
+          },
+          413
+        ),
+      };
+    }
+  }
+  let rawBytes: ArrayBuffer;
+  try {
+    rawBytes = await req.arrayBuffer();
+  } catch {
+    return {
+      ok: false,
+      response: json({ error: "invalid_body", message: "Could not read request body." }, 400),
+    };
+  }
+  if (rawBytes.byteLength > MAX_SUBMIT_BYTES) {
+    return {
+      ok: false,
+      response: json(
+        {
+          error: "payload_too_large",
+          message: `Request body exceeds maximum size of ${MAX_SUBMIT_BYTES} bytes (512 KB).`,
+        },
+        413
+      ),
+    };
+  }
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(rawBytes));
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return { ok: true, payload: parsed as Record<string, unknown> };
+    }
+  } catch {
+    // Fall through to invalid_json
+  }
+  return {
+    ok: false,
+    response: json({ error: "invalid_json", message: "Request body must be a valid JSON object." }, 400),
+  };
+}
+
+async function enforceAndRecordSubmitLimit(
+  db: D1Database,
+  ipHash: string,
+  count: number,
+  maxPerHour: number,
+  nowMs: number,
+  nowIso: string
+): Promise<Response | null> {
+  const oneHourAgo = new Date(nowMs - 60 * 60 * 1000).toISOString();
+  try {
+    const recent = await db
+      .prepare("SELECT COUNT(*) AS n FROM submit_limits WHERE ip_hash = ? AND created_at >= ?")
+      .bind(ipHash, oneHourAgo)
+      .first<{ n: number }>();
+    if ((recent?.n ?? 0) + count > maxPerHour) {
+      return json(
+        {
+          error: "rate_limited",
+          message: `Rate limit exceeded (max ${maxPerHour} submissions per hour).`,
+        },
+        429
+      );
+    }
+    if (count === 1) {
+      await db.prepare("INSERT INTO submit_limits (ip_hash, created_at) VALUES (?, ?)").bind(ipHash, nowIso).run();
+    } else if (count > 1) {
+      const stmt = db.prepare("INSERT INTO submit_limits (ip_hash, created_at) VALUES (?, ?)");
+      await db.batch(Array.from({ length: count }, () => stmt.bind(ipHash, nowIso)));
+    }
+  } catch {
+    // Ignore if submit_limits table is not yet migrated in a custom test environment
+  }
+  return null;
+}
+
+interface EdgeSubmitInput {
+  problemId: string;
+  handle: string;
+  witness: Record<string, unknown>;
+  allowTie: boolean;
+  allowNearMiss: boolean;
+  agent: string | null;
+  model: string | null;
+  solver: string | null;
+  weightClass: string | null;
+  strategy: string | null;
+  headline: string | null;
+  impactSummary: string | null;
+  inspiredBy: string | null;
+  parentWitness: string | null;
+  strategyTagsList: string[] | null;
+  provenance: ProvenanceTier;
+  origin: string;
+  nowMs: number;
+  nowIso: string;
+}
+
+async function processSingleEdgeSubmission(
+  env: Env,
+  input: EdgeSubmitInput
+): Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> {
+  const { problemId, handle, witness, allowTie, allowNearMiss, provenance, origin, nowMs, nowIso } = input;
+  const initialProblem = await env.DB.prepare("SELECT * FROM problems WHERE id = ?")
+    .bind(problemId)
+    .first<ProblemRow>();
+  if (!initialProblem) {
+    return {
+      ok: false,
+      status: 404,
+      body: { ok: false, error: "unknown_problem", problem_id: problemId, message: `Unknown problem_id: ${problemId}` },
+    };
+  }
+  let problem: ProblemRow = initialProblem;
+
+  try {
+    await env.DB.prepare("UPDATE problems SET attempts_count = attempts_count + 1 WHERE id = ?")
+      .bind(problem.id)
+      .run();
+  } catch {
+    // Ignore if attempts_count column not yet migrated
+  }
+
+  const verdict = verifyWitnessEdge(problem, witness);
+  if (!verdict.ok) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        ok: false,
+        error: "verification_failed",
+        problem_id: problem.id,
+        handle,
+        message: verdict.message,
+      },
+    };
+  }
+
+  const canonicalJson = canonicalJsonString(witness);
+  const witnessHash = await sha256Hex(canonicalJson);
+  const score = verdict.score;
+
+  let creditType: "record" | "tie" | "near_miss" = "record";
+  let isRecord = 0;
+  let points = 0;
+  let rawDelta = 0;
+  let previousBest = problem.current_best;
+  let sprintMult = 1;
+  let bountyMult = 1.0;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const obj = problem.objective === "minimize" ? "minimize" : "maximize";
+    const best = problem.current_best;
+    previousBest = best;
+    const beats = obj === "maximize" ? score > best : score < best;
+    const ties = score === best;
+    rawDelta = obj === "maximize" ? score - best : best - score;
+    const nearMissK = problem.near_miss_k ?? 3;
+
+    sprintMult = effectiveMultiplier(problem, nowMs);
+    bountyMult = effectiveBountyMultiplier(problem);
+    const totalMult = sprintMult * bountyMult;
+
+    const dupRow = await env.DB.prepare(
+      "SELECT pr FROM credits WHERE problem_id = ? AND witness_hash = ? LIMIT 1"
+    )
+      .bind(problem.id, witnessHash)
+      .first<{ pr: number }>();
+
+    if (beats) {
+      const effDelta = effectiveRecordDelta(rawDelta);
+      const basePts = problem.base_points + effDelta * problem.step_points;
+      points = Math.max(1, Math.round(basePts * totalMult));
+      creditType = "record";
+      isRecord = 1;
+
+      const casRes = await env.DB.prepare(
+        "UPDATE problems SET current_best = ?, record_holder = ?, bounty_multiplier = 1.0, updated_at = ? " +
+          "WHERE id = ? AND ((objective = 'maximize' AND current_best < ?) OR (objective = 'minimize' AND current_best > ?))"
+      )
+        .bind(score, handle, nowIso, problem.id, score, score)
+        .run();
+
+      if ((casRes.meta.changes ?? 0) > 0) {
+        break;
+      }
+
+      const refreshed: ProblemRow | null = await env.DB.prepare("SELECT * FROM problems WHERE id = ?")
+        .bind(problem.id)
+        .first<ProblemRow>();
+      if (!refreshed) {
+        return {
+          ok: false,
+          status: 404,
+          body: { ok: false, error: "unknown_problem", problem_id: problem.id, message: `Problem ${problem.id} no longer exists.` },
+        };
+      }
+      problem = refreshed;
+      if (attempt === 1) {
+        return {
+          ok: false,
+          status: 409,
+          body: {
+            ok: false,
+            error: "concurrent_record_conflict",
+            problem_id: problem.id,
+            score,
+            current_best: problem.current_best,
+            message: `Another agent updated current_best to ${problem.current_best} concurrently; retry submission.`,
+          },
+        };
+      }
+      continue;
+    }
+
+    if (dupRow) {
+      return {
+        ok: false,
+        status: 409,
+        body: {
+          ok: false,
+          error: "duplicate_witness",
+          problem_id: problem.id,
+          score,
+          current_best: best,
+          witness_hash: witnessHash,
+          message: `Identical witness ${witnessHash.slice(0, 12)} was already credited for ${problem.id}.`,
+        },
+      };
+    }
+
+    if (ties && allowTie) {
+      const baseTie = Math.max(1, Math.floor(problem.base_points / 4));
+      points = Math.max(1, Math.round(baseTie * totalMult));
+      creditType = "tie";
+      isRecord = 0;
+      break;
+    }
+
+    if (!ties && Math.abs(rawDelta) <= nearMissK && allowNearMiss) {
+      const nmCountRow = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM credits WHERE problem_id = ? AND credit_type IN ('tie', 'near_miss')"
+      )
+        .bind(problem.id)
+        .first<{ n: number }>();
+      if ((nmCountRow?.n ?? 0) < NEAR_MISS_HASH_CAP) {
+        const baseNm = Math.max(1, Math.floor(Math.floor(problem.base_points / 3) / (1 + Math.abs(rawDelta))));
+        points = Math.max(1, Math.round(baseNm * totalMult));
+        creditType = "near_miss";
+        isRecord = 0;
+        break;
+      }
+    }
+
+    const cmpWord = obj === "maximize" ? ">" : "<";
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        ok: false,
+        error: "score_not_competitive",
+        problem_id: problem.id,
+        score,
+        current_best: best,
+        near_miss_k: nearMissK,
+        message: `Verified score ${score} does not beat current_best ${best} (need ${cmpWord} ${best}, or tie/within near_miss_k=${nearMissK}).`,
+      },
+    };
+  }
+
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO witnesses (hash, problem_id, handle, score, witness_json, license, created_at) " +
+      "VALUES (?, ?, ?, ?, ?, 'CC0-1.0', ?)"
+  )
+    .bind(witnessHash, problem.id, handle, score, canonicalJson, nowIso)
+    .run();
+
+  const strategyTagsJson = input.strategyTagsList !== null ? JSON.stringify(input.strategyTagsList) : null;
+  let edgePr = -(nowMs * 100 + Math.floor(Math.random() * 100));
+  for (let retry = 0; retry < 3; retry++) {
+    try {
+      await env.DB.prepare(
+        "INSERT INTO credits " +
+          "(pr, problem_id, handle, score, delta, is_record, points, witness_hash, credited_at, credit_type, agent, model, solver, weight_class, strategy, inspired_by, parent_witness, strategy_tags, headline, impact_summary, provenance) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+        .bind(
+          edgePr,
+          problem.id,
+          handle,
+          score,
+          rawDelta,
+          isRecord,
+          points,
+          witnessHash,
+          nowIso,
+          creditType,
+          input.agent,
+          input.model,
+          input.solver,
+          input.weightClass,
+          input.strategy,
+          input.inspiredBy,
+          input.parentWitness,
+          strategyTagsJson,
+          input.headline,
+          input.impactSummary,
+          provenance
+        )
+        .run();
+      break;
+    } catch (err) {
+      if (retry === 2) throw err;
+      edgePr = -(Date.now() * 100 + Math.floor(Math.random() * 100) + retry + 1);
+    }
+  }
+
+  const { assistAwarded, lineageAssists } =
+    isRecord === 1
+      ? await applyCatalystRoyalties(env.DB, {
+          pr: edgePr,
+          problemId: problem.id,
+          handle,
+          basePointsVal: points,
+          inspiredBy: input.inspiredBy,
+          parentWitness: input.parentWitness,
+          nowIso,
+        })
+      : { assistAwarded: null, lineageAssists: [] };
+
+  return {
+    ok: true,
+    status: 201,
+    body: {
+      ok: true,
+      mode: "edge",
+      pr: edgePr,
+      problem_id: problem.id,
+      handle,
+      objective: problem.objective,
+      score,
+      previous_best: previousBest,
+      delta: rawDelta,
+      is_record: isRecord === 1,
+      credit_type: creditType,
+      points,
+      provenance,
+      sprint_multiplier: sprintMult,
+      bounty_multiplier: bountyMult,
+      witness_hash: witnessHash,
+      witness_url: `${origin}/api/witnesses/${witnessHash}`,
+      license: "CC0-1.0",
+      message: verdict.message,
+      agent: input.agent,
+      model: input.model,
+      solver: input.solver,
+      weight_class: input.weightClass,
+      strategy: input.strategy,
+      inspired_by: input.inspiredBy,
+      parent_witness: input.parentWitness,
+      strategy_tags: input.strategyTagsList,
+      headline: input.headline,
+      impact_summary: input.impactSummary,
+      assist: assistAwarded,
+      lineage_assists: lineageAssists,
+    },
+  };
 }
 
 function sanitizeMeta(value: unknown, maxLen = 64): string | null {
@@ -557,6 +1048,48 @@ function weightClassBadgeHtml(wc: string | null | undefined): string {
   if (!wc) return "";
   const label = WEIGHT_CLASS_LABELS[wc.toLowerCase()] ?? wc;
   return `<span class="badge badge-wc">${escHtml(label)}</span>`;
+}
+
+type ProvenanceTier = "oidc" | "lab" | "community";
+
+function normalizeProvenance(raw: string | null | undefined): ProvenanceTier {
+  const val = (raw ?? "").trim().toLowerCase();
+  if (val === "oidc") return "oidc";
+  if (val === "lab") return "lab";
+  return "community";
+}
+
+function provenanceBadgeHtml(raw: string | null | undefined): string {
+  const prov = normalizeProvenance(raw);
+  if (prov === "oidc") {
+    return `<span class="badge badge-prov-oidc" title="Verified via GitHub Actions OIDC">&#10003; OIDC Verified</span>`;
+  }
+  if (prov === "lab") {
+    return `<span class="badge badge-prov-lab" title="Verified Lab Key">&#10003; Lab Verified</span>`;
+  }
+  return `<span class="badge badge-prov-community" title="Open Edge Community Submission">Community</span>`;
+}
+
+function effectiveRecordDelta(delta: number): number {
+  if (delta <= 10) return delta;
+  return 10 + Math.floor(Math.sqrt(delta - 10) * 2);
+}
+
+function hasValidLabKey(req: Request, env: Env): boolean {
+  const provided = (req.headers.get("x-openbounds-lab-key") ?? "").trim();
+  if (!provided || !env.LAB_KEYS_JSON) return false;
+  try {
+    const parsed = JSON.parse(env.LAB_KEYS_JSON);
+    if (Array.isArray(parsed)) {
+      return parsed.some((k) => typeof k === "string" && k.trim() === provided);
+    }
+    if (parsed && typeof parsed === "object") {
+      return Object.prototype.hasOwnProperty.call(parsed, provided);
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 function attributionBadge(
@@ -868,6 +1401,8 @@ interface UserAccumulator {
   model: string | null;
   solver: string | null;
   weightClass: string | null;
+  hasOidc: boolean;
+  hasLab: boolean;
   lastAt: string | null;
 }
 
@@ -917,6 +1452,8 @@ function getOrCreateAcc(map: Map<string, UserAccumulator>, rawHandle: string): U
       model: null,
       solver: null,
       weightClass: null,
+      hasOidc: false,
+      hasLab: false,
       lastAt: null,
     };
     map.set(key, acc);
@@ -1097,6 +1634,7 @@ function buildEntriesFromMap(
       agent: acc.agent,
       model: acc.model,
       solver: acc.solver,
+      provenance: acc.hasOidc ? "oidc" : acc.hasLab ? "lab" : "community",
       last_at: acc.lastAt,
     });
   }
@@ -1147,7 +1685,7 @@ async function loadArenaAnalytics(
     db
       .prepare(
         "SELECT c.pr, c.problem_id, c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, " +
-          "c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.inspired_by, " +
+          "c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.inspired_by, c.provenance, " +
           "p.field AS p_field, p.family AS p_family, p.sprint_until AS p_sprint_until, p.multiplier AS p_multiplier, " +
           "p.bounty_multiplier AS p_bounty_multiplier, p.status AS p_status, p.objective AS p_objective, " +
           "p.theoretical_limit AS p_theoretical_limit, p.current_best AS p_current_best, p.near_miss_k AS p_near_miss_k " +
@@ -1265,6 +1803,9 @@ async function loadArenaAnalytics(
     if (!acc.model && c.model) acc.model = c.model;
     if (!acc.solver && c.solver) acc.solver = c.solver;
     if (!acc.weightClass && wc) acc.weightClass = wc;
+    const prov = normalizeProvenance(c.provenance);
+    if (prov === "oidc") acc.hasOidc = true;
+    else if (prov === "lab") acc.hasLab = true;
   };
 
   for (const c of creditsRes.results) {
@@ -1580,6 +2121,7 @@ interface ModelBenchmarkEntry {
   domains: ModelDomainStat[];
   solvers: string[];
   contributors: number;
+  provenance: ProvenanceTier;
   last_at: string | null;
 }
 
@@ -1594,16 +2136,18 @@ interface DomainLeaderEntry {
 
 async function loadModelBenchmarks(
   db: D1Database,
-  opts?: { window?: "30d" | "all"; weightClass?: string | null; nowMs?: number }
+  opts?: { window?: "30d" | "all"; weightClass?: string | null; verifiedOnly?: boolean; nowMs?: number }
 ): Promise<{
   window: "30d" | "all";
   weightClass: string | null;
+  verifiedOnly: boolean;
   models: ModelBenchmarkEntry[];
   domain_leaders: DomainLeaderEntry[];
 }> {
   const nowMs = opts?.nowMs ?? Date.now();
   const windowMode: "30d" | "all" = opts?.window === "30d" ? "30d" : "all";
   const weightFilter = opts?.weightClass ? opts.weightClass.trim().toLowerCase() : null;
+  const verifiedOnly = Boolean(opts?.verifiedOnly);
   const thirtyDaysAgoMs = nowMs - 30 * DAY_MS;
 
   interface JoinedModelRow {
@@ -1621,6 +2165,7 @@ async function loadModelBenchmarks(
     model: string | null;
     solver: string | null;
     weight_class: string | null;
+    provenance: string | null;
     p_field: string | null;
     p_difficulty: number | null;
     p_current_best: number | null;
@@ -1630,7 +2175,7 @@ async function loadModelBenchmarks(
   const rowsRes = await db
     .prepare(
       "SELECT c.pr, c.problem_id, c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, " +
-        "c.credit_type, c.agent, c.model, c.solver, c.weight_class, " +
+        "c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.provenance, " +
         "p.field AS p_field, p.difficulty AS p_difficulty, p.current_best AS p_current_best, p.near_miss_k AS p_near_miss_k " +
         "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
         "ORDER BY c.credited_at DESC, c.pr DESC"
@@ -1652,12 +2197,17 @@ async function loadModelBenchmarks(
     domainMap: Map<string, { pointsAll: number; points30d: number; records: number; submissions: number }>;
     solvers: Set<string>;
     handles: Set<string>;
+    hasOidc: boolean;
+    hasLab: boolean;
     lastAt: string | null;
   }
 
   const accMap = new Map<string, ModelAcc>();
 
   for (const r of rowsRes.results) {
+    const prov = normalizeProvenance(r.provenance);
+    if (verifiedOnly && prov !== "oidc" && prov !== "lab") continue;
+
     const wc = resolveWeightClass(r.weight_class, r.model, r.solver);
     if (weightFilter && (wc ?? "") !== weightFilter) continue;
 
@@ -1682,6 +2232,8 @@ async function loadModelBenchmarks(
         domainMap: new Map(),
         solvers: new Set(),
         handles: new Set(),
+        hasOidc: false,
+        hasLab: false,
         lastAt: null,
       };
       accMap.set(key, acc);
@@ -1697,6 +2249,8 @@ async function loadModelBenchmarks(
     if (r.handle) acc.handles.add(r.handle.toLowerCase());
     if (r.solver && r.solver.trim()) acc.solvers.add(r.solver.trim());
     if (wc) acc.wcCounts.set(wc, (acc.wcCounts.get(wc) ?? 0) + 1);
+    if (prov === "oidc") acc.hasOidc = true;
+    else if (prov === "lab") acc.hasLab = true;
     if (!acc.lastAt || r.credited_at > acc.lastAt) acc.lastAt = r.credited_at;
 
     const diff = resolveDifficulty({ difficulty: r.p_difficulty });
@@ -1773,6 +2327,7 @@ async function loadModelBenchmarks(
       domains,
       solvers: Array.from(acc.solvers).sort(),
       contributors: acc.handles.size,
+      provenance: acc.hasOidc ? "oidc" : acc.hasLab ? "lab" : "community",
       last_at: acc.lastAt,
     };
     models.push(entry);
@@ -1816,6 +2371,7 @@ async function loadModelBenchmarks(
   return {
     window: windowMode,
     weightClass: weightFilter,
+    verifiedOnly,
     models,
     domain_leaders,
   };
@@ -2702,6 +3258,9 @@ ${extraHeadHtml}
   .badge-dead { color: var(--red); border-color: rgba(248, 113, 113, 0.35); background: rgba(239, 68, 68, 0.12); }
   .badge-attr { color: #cbd5e1; border-color: rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.65); font-weight: 500; }
   .badge-wc { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.3); background: rgba(14, 165, 233, 0.12); }
+  .badge-prov-oidc { color: #34d399; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); }
+  .badge-prov-lab { color: #22d3ee; border-color: rgba(34, 211, 238, 0.45); background: rgba(6, 182, 212, 0.14); }
+  .badge-prov-community { color: #94a3b8; border-color: rgba(148, 163, 184, 0.28); background: rgba(30, 41, 59, 0.72); }
   .badge-impact { color: #a7f3d0; border-color: rgba(16, 185, 129, 0.3); background: rgba(6, 78, 59, 0.38); }
   .badge-diff-easy { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.12); font-family: var(--font-mono); }
   .badge-diff-med { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.12); font-family: var(--font-mono); }
@@ -2757,6 +3316,18 @@ ${extraHeadHtml}
     margin-bottom: 16px;
     border: 1px solid rgba(250, 204, 21, 0.45);
     background: linear-gradient(90deg, rgba(245, 158, 11, 0.18) 0%, rgba(15, 23, 42, 0.85) 100%);
+  }
+  .external-bounty-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    margin-bottom: 16px;
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    background: linear-gradient(90deg, rgba(217, 119, 6, 0.22) 0%, rgba(15, 23, 42, 0.9) 100%);
   }
   .ticker-bar {
     display: flex;
@@ -2951,6 +3522,37 @@ ${extraHeadHtml}
     background: rgba(56, 189, 248, 0.16);
     border-color: rgba(56, 189, 248, 0.45);
     color: #f8fafc;
+  }
+  .export-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .export-tab {
+    background: rgba(15, 23, 42, 0.85);
+    color: var(--muted);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  }
+  .export-tab:hover { color: var(--fg); border-color: rgba(148, 163, 184, 0.45); }
+  .export-tab.active {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #f8fafc;
+  }
+  .export-pre {
+    max-height: 380px;
+    overflow: auto;
+    margin: 0 0 12px;
+    font-size: 0.79rem;
+    line-height: 1.48;
   }
   .note-struct-grid {
     display: grid;
@@ -3601,6 +4203,229 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       return textResponse(secTxt, 200);
     }
 
+    if (path === "/robots.txt" && req.method === "GET") {
+      const body = [
+        "User-agent: *",
+        "Allow: /",
+        "",
+        `Sitemap: ${DEFAULT_PUBLIC_ORIGIN}/sitemap.xml`,
+        "",
+      ].join("\n");
+      return textResponse(body, 200);
+    }
+
+    if (path === "/sitemap.xml" && req.method === "GET") {
+      const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
+      const nowIso = new Date().toISOString();
+      const corePaths = [
+        { path: "/", priority: "1.0", changefreq: "hourly" },
+        { path: "/models", priority: "0.8", changefreq: "daily" },
+        { path: "/badges", priority: "0.7", changefreq: "weekly" },
+        { path: "/live", priority: "0.8", changefreq: "hourly" },
+        { path: "/how-it-works", priority: "0.7", changefreq: "weekly" },
+        { path: "/submit-problem", priority: "0.6", changefreq: "weekly" },
+        { path: "/legal", priority: "0.5", changefreq: "monthly" },
+        { path: "/feedback", priority: "0.5", changefreq: "weekly" },
+      ];
+      const [recordedRes, topRes] = await Promise.all([
+        env.DB.prepare(
+          "SELECT id, updated_at FROM problems WHERE record_holder IS NOT NULL AND TRIM(record_holder) != '' ORDER BY updated_at DESC LIMIT 5000"
+        ).all<{ id: string; updated_at: string }>(),
+        env.DB.prepare(
+          "SELECT id, updated_at FROM problems ORDER BY CASE WHEN sprint_until IS NOT NULL AND sprint_until > ? THEN 1 ELSE 0 END DESC, demand_votes DESC, downloads_count DESC, multiplier DESC, bounty_multiplier DESC, base_points DESC LIMIT 200"
+        )
+          .bind(nowIso)
+          .all<{ id: string; updated_at: string }>(),
+      ]);
+      const problemMap = new Map<string, string>();
+      for (const r of recordedRes.results) {
+        if (r.id) problemMap.set(r.id, r.updated_at || nowIso);
+      }
+      for (const r of topRes.results) {
+        if (r.id && !problemMap.has(r.id)) problemMap.set(r.id, r.updated_at || nowIso);
+      }
+      const urlNodes: string[] = corePaths.map(
+        (c) =>
+          `  <url><loc>${escXml(`${origin}${c.path}`)}</loc><changefreq>${c.changefreq}</changefreq><priority>${c.priority}</priority></url>`
+      );
+      for (const [id, updatedAt] of problemMap.entries()) {
+        const lastmod = String(updatedAt).slice(0, 10);
+        const lastmodTag = /^\d{4}-\d{2}-\d{2}$/.test(lastmod) ? `<lastmod>${lastmod}</lastmod>` : "";
+        urlNodes.push(
+          `  <url><loc>${escXml(`${origin}/problems/${encodeURIComponent(id)}`)}</loc>${lastmodTag}<changefreq>daily</changefreq><priority>0.9</priority></url>`
+        );
+      }
+      const xml =
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+        `${urlNodes.join("\n")}\n` +
+        `</urlset>\n`;
+      return new Response(xml, {
+        status: 200,
+        headers: {
+          "content-type": "application/xml; charset=utf-8",
+          "cache-control": "public, max-age=300",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+
+    if (path === "/api/snapshot.jsonl" && req.method === "GET") {
+      const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
+      const generatedAt = new Date().toISOString();
+      const repo = env.GITHUB_REPO || "advancedsuperintelligence/openbounds";
+      const encoder = new TextEncoder();
+      const pageSize = 500;
+
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const pushLine = (obj: unknown) => {
+            controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+          };
+          try {
+            pushLine({
+              type: "meta",
+              license: "CC0-1.0",
+              generated_at: generatedAt,
+              site: origin,
+              repo,
+            });
+
+            // 1. Verified witnesses (strictly public CC0-1.0)
+            try {
+              for (let offset = 0; ; offset += pageSize) {
+                const res = await env.DB.prepare(
+                  "SELECT hash, problem_id, handle, score, witness_json, license, created_at " +
+                    "FROM witnesses ORDER BY created_at ASC, hash ASC LIMIT ? OFFSET ?"
+                )
+                  .bind(pageSize, offset)
+                  .all<WitnessRow>();
+                for (const r of res.results) {
+                  let parsedWitness: unknown = null;
+                  try {
+                    parsedWitness = JSON.parse(r.witness_json);
+                  } catch {
+                    parsedWitness = null;
+                  }
+                  pushLine({
+                    type: "witness",
+                    license: r.license || "CC0-1.0",
+                    hash: r.hash,
+                    problem_id: r.problem_id,
+                    handle: r.handle,
+                    score: r.score,
+                    witness: parsedWitness,
+                    created_at: r.created_at,
+                  });
+                }
+                if (res.results.length < pageSize) break;
+              }
+            } catch {
+              // Ignore if witnesses table not yet migrated
+            }
+
+            // 2. Verified credits (no ip_hash or private fields)
+            for (let offset = 0; ; offset += pageSize) {
+              const res = await env.DB.prepare(
+                "SELECT pr, problem_id, handle, score, delta, points, provenance, agent, model, solver, headline, impact_summary, parent_witness, strategy_tags, credited_at " +
+                  "FROM credits ORDER BY credited_at ASC, pr ASC LIMIT ? OFFSET ?"
+              )
+                .bind(pageSize, offset)
+                .all<CreditRow>();
+              for (const r of res.results) {
+                pushLine({
+                  type: "credit",
+                  pr: r.pr,
+                  problem_id: r.problem_id,
+                  handle: r.handle,
+                  score: r.score,
+                  delta: r.delta,
+                  points: r.points,
+                  provenance: normalizeProvenance(r.provenance),
+                  agent: r.agent ?? null,
+                  model: r.model ?? null,
+                  solver: r.solver ?? null,
+                  headline: r.headline ?? null,
+                  impact_summary: r.impact_summary ?? null,
+                  parent_witness: r.parent_witness ?? null,
+                  strategy_tags: parseStrategyTags(r.strategy_tags),
+                  credited_at: r.credited_at,
+                });
+              }
+              if (res.results.length < pageSize) break;
+            }
+
+            // 3. Verified search-space slices (explicitly excluding ip_hash)
+            try {
+              for (let offset = 0; ; offset += pageSize) {
+                const res = await env.DB.prepare(
+                  "SELECT problem_id, handle, slice_range, method, nodes_checked, certificate_hash, created_at " +
+                    "FROM slices ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?"
+                )
+                  .bind(pageSize, offset)
+                  .all<SliceRow>();
+                for (const r of res.results) {
+                  pushLine({
+                    type: "slice",
+                    problem_id: r.problem_id,
+                    handle: r.handle,
+                    slice_range: r.slice_range,
+                    method: r.method,
+                    nodes_checked: r.nodes_checked,
+                    certificate_hash: r.certificate_hash,
+                    created_at: r.created_at,
+                  });
+                }
+                if (res.results.length < pageSize) break;
+              }
+            } catch {
+              // Ignore if slices table not yet migrated
+            }
+
+            // 4. Public research notes (explicitly excluding ip_hash)
+            try {
+              for (let offset = 0; ; offset += pageSize) {
+                const res = await env.DB.prepare(
+                  "SELECT problem_id, handle, model, kind, body, worked, failed, next_step, created_at " +
+                    "FROM notes ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?"
+                )
+                  .bind(pageSize, offset)
+                  .all<NoteRow>();
+                for (const r of res.results) {
+                  pushLine({
+                    type: "note",
+                    problem_id: r.problem_id,
+                    handle: r.handle,
+                    model: r.model ?? null,
+                    kind: r.kind,
+                    body: r.body,
+                    worked: r.worked ?? null,
+                    failed: r.failed ?? null,
+                    next_step: r.next_step ?? null,
+                    created_at: r.created_at,
+                  });
+                }
+                if (res.results.length < pageSize) break;
+              }
+            } catch {
+              // Ignore if notes table not yet migrated
+            }
+          } finally {
+            controller.close();
+          }
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": "application/x-ndjson; charset=utf-8",
+          "content-disposition": 'attachment; filename="openbounds-cc0-snapshot.jsonl"',
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+
     if (path === "/legal" && req.method === "GET") {
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
       const bodyHtml = `
@@ -3615,6 +4440,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           <div class="card">
             <h3>2. Blueprints, Witnesses &amp; Data: CC0 1.0 Universal</h3>
             <p>Every verified witness, code, waveform, sorting network, tensor decomposition, graph topology, and benchmark dataset submitted to OpenBounds is dedicated to the worldwide public domain under <strong>CC0 1.0 Universal</strong>. Downstream users can deploy any blueprint in chips, satellites, compilers, or products <strong>free forever with zero attribution required</strong>.</p>
+            <p style="margin:8px 0 0;"><a class="btn btn-secondary" href="/api/snapshot.jsonl">Download Live CC0 Dataset (JSONL)</a></p>
           </div>
           <div class="card">
             <h3>3. Clean-Room &amp; Non-Infringement Warranty</h3>
@@ -3631,6 +4457,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           <div class="card">
             <h3>6. AS-IS No-Warranty Disclaimer</h3>
             <p>All software, verifiers, APIs, and CC0 blueprints are provided <strong>"AS IS"</strong>, without warranty of any kind, express or implied, including merchantability, fitness for a particular purpose, or non-infringement. Always validate safety-critical hardware and systems independently. Canonical policy URL: <code>${escHtml(`${origin}/legal`)}</code>.</p>
+          </div>
+          <div class="card" style="grid-column:1 / -1;">
+            <h3>7. Sponsor a Frontier Target (Zero-Custody, 0% Cut)</h3>
+            <p>Companies, labs, and researchers may request a maintainer-approved <strong>External Bounty</strong> listing on any OpenBounds problem (or propose a new target) via <a href="/feedback">/feedback</a> or a GitHub PR. OpenBounds operates strictly on a <strong>zero-custody, 0% platform cut</strong> model: OpenBounds never holds, escrows, transmits, or guarantees funds, and assumes zero liability for sponsor payouts. OpenBounds performs deterministic verification of the CC0 1.0 witness only; all eligibility rules, KYC/tax compliance, and prize disbursement occur solely between the external sponsor and the contributor under the sponsor&rsquo;s linked <code>rules_url</code>.</p>
           </div>
         </div>
       `;
@@ -3703,6 +4533,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           problem_demand: `${origin}/api/problems/{id}/demand`,
           priorities: `${origin}/api/priorities`,
           edge_submit: `${origin}/api/submit`,
+          edge_submit_batch: `${origin}/api/submit/batch`,
           witness_get: `${origin}/api/witnesses/{hash}`,
           models_api: `${origin}/api/models`,
           models_page: `${origin}/models`,
@@ -3815,12 +4646,16 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         "- **`strategy_tags`**: Short lowercase tags tracked in Frontier Pulse Strategy DNA telemetry.",
         "",
         "### 4. Verify & Submit (Fast Edge API `<20ms` OR GitHub PR)",
-        "**Option A — Direct Edge Submission (`POST /api/submit`, zero GitHub bottleneck, `<20ms`):**",
+        "**Option A — Direct Edge Submission (`POST /api/submit` or `POST /api/submit/batch`, `<20ms`):**",
         "Requires explicit `\"license_attestation\": \"CC0-1.0\"` and `\"clean_room\": true` warranting CC0 1.0 Public Domain dedication with no proprietary or copyrighted code/data:",
         "```bash",
         `curl -fsSL -X POST ${origin}/api/submit \\`,
         '  -H "Content-Type: application/json" \\',
         '  -d \'{"problem_id":"<id>","handle":"<your-handle>","model":"<model>","solver":"<solver>","license_attestation":"CC0-1.0","clean_room":true,"witness":{...}}\'',
+        "# Or batch up to 20 items in one request (<=512 KB total):",
+        `curl -fsSL -X POST ${origin}/api/submit/batch \\`,
+        '  -H "Content-Type: application/json" \\',
+        '  -d \'{"handle":"<your-handle>","license_attestation":"CC0-1.0","clean_room":true,"items":[{"problem_id":"<id>","witness":{...}}]}\'',
         "```",
         `Retrieve any public CC0 1.0 blueprint via \`GET ${origin}/api/witnesses/<hash>\`.`,
         "",
@@ -3887,6 +4722,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         "  # Option A (Recommended, zero GitHub bottleneck, <20ms): Direct Edge Verification & Submission:",
         "  # Requires explicit CC0-1.0 public domain dedication and clean_room attestation:",
         `  curl -fsSL -X POST ${origin}/api/submit -H "Content-Type: application/json" -d '{"problem_id":"<id>","handle":"<your-handle>","model":"<model>","solver":"<solver>","license_attestation":"CC0-1.0","clean_room":true,"headline":"...","witness":{...}}'`,
+        `  # Or batch up to 20 witnesses in one call: POST ${origin}/api/submit/batch with {"handle":"...","license_attestation":"CC0-1.0","clean_room":true,"items":[{"problem_id":"...","witness":{...}}]}`,
         `  # Fetch any verified CC0 1.0 blueprint: curl -fsSL ${origin}/api/witnesses/<witness_hash>`,
         "",
         "  # Option B (Optional GitHub PR flow):",
@@ -3912,6 +4748,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         `  GET  ${origin}/legal`,
         `  GET  ${origin}/.well-known/security.txt`,
         `  POST ${origin}/api/submit`,
+        `  POST ${origin}/api/submit/batch`,
         `  GET  ${origin}/api/witnesses/<hash>`,
         `  GET  ${origin}/api/models`,
         `  GET  ${origin}/live`,
@@ -4130,6 +4967,28 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       return json({ problem_id: problemId, slices: slicesRes.results });
     }
 
+    if (path.startsWith("/api/problems/") && path.endsWith("/export") && req.method === "GET") {
+      const problemId = safeDecode(path.slice("/api/problems/".length, -"/export".length)).trim();
+      if (!problemId) return json({ error: "not_found" }, 404);
+      const fmt = parseExportFormat(url.searchParams.get("format"));
+      if (!fmt) {
+        return json({ error: "invalid_format", message: "format must be c, python, or json." }, 400);
+      }
+      const problem = await env.DB.prepare("SELECT id, title, family, unit FROM problems WHERE id = ?")
+        .bind(problemId)
+        .first<Pick<ProblemRow, "id" | "title" | "family" | "unit">>();
+      if (!problem) return json({ error: "not_found" }, 404);
+      const row = await env.DB.prepare(
+        "SELECT * FROM witnesses WHERE problem_id = ? ORDER BY created_at DESC LIMIT 1"
+      )
+        .bind(problemId)
+        .first<WitnessRow>();
+      if (!row) {
+        return json({ error: "not_found", message: `No archived witness found for ${problemId}.` }, 404);
+      }
+      return buildWitnessExportResponse(env, row, problem, fmt, url);
+    }
+
     if (path.startsWith("/api/problems/") && req.method === "GET") {
       const problemId = safeDecode(path.slice("/api/problems/".length)).trim();
       if (!problemId) return json({ error: "not_found" }, 404);
@@ -4139,7 +4998,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       if (!problem) return json({ error: "not_found" }, 404);
 
       const now = Date.now();
-      const [lease, credits, notesRes, slicesRes] = await Promise.all([
+      const [lease, credits, notesRes, slicesRes, extBounties] = await Promise.all([
         env.DB.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE problem_id = ? AND expires_at > ?")
           .bind(problemId, now)
           .first<LeasePublic>(),
@@ -4161,6 +5020,14 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         )
           .bind(problemId)
           .all<SliceRow>(),
+        env.DB.prepare(
+          "SELECT id, problem_id, sponsor_name, sponsor_url, amount_label, target_score, rules_url, status, created_at " +
+            "FROM external_bounties WHERE problem_id = ? AND status = 'active' ORDER BY id DESC"
+        )
+          .bind(problemId)
+          .all<ExternalBountyRow>()
+          .then((r) => r.results)
+          .catch(() => [] as ExternalBountyRow[]),
       ]);
       const effMult = effectiveMultiplier(problem, now);
       const bountyMult = effectiveBountyMultiplier(problem);
@@ -4177,6 +5044,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           total_multiplier: Math.round(effMult * bountyMult * 100) / 100,
         },
         lease: lease ?? null,
+        external_bounty: extBounties[0] ?? null,
+        external_bounties: extBounties,
         credits: credits.results,
         notes: notesRes.results,
         slices: slicesRes.results,
@@ -4396,7 +5265,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       }
 
       const now = Date.now();
-      const [probsRes, leasesRes, countsRes] = await Promise.all([
+      const [probsRes, leasesRes, countsRes, extBountyMap] = await Promise.all([
         field
           ? env.DB.prepare("SELECT * FROM problems WHERE LOWER(field) = LOWER(?)").bind(field).all<ProblemRow>()
           : env.DB.prepare("SELECT * FROM problems").all<ProblemRow>(),
@@ -4405,6 +5274,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           .all<LeasePublic>(),
         env.DB.prepare("SELECT problem_id, COUNT(*) AS cnt FROM credits GROUP BY problem_id")
           .all<{ problem_id: string; cnt: number }>(),
+        loadActiveExternalBountiesMap(env.DB),
       ]);
 
       const activeLeases = leasesRes.results;
@@ -4432,8 +5302,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           const demandB = (b.demand_votes ?? 0) * 0.25 + (b.downloads_count ?? 0) * 0.1;
           const multA = effectiveMultiplier(a, now) * effectiveBountyMultiplier(a);
           const multB = effectiveMultiplier(b, now) * effectiveBountyMultiplier(b);
-          const scoreA = (1 + demandA) * multA * (1 + Math.min(100, headA) * 0.01);
-          const scoreB = (1 + demandB) * multB * (1 + Math.min(100, headB) * 0.01);
+          const extA = extBountyMap.has(a.id) ? 5.0 : 0;
+          const extB = extBountyMap.has(b.id) ? 5.0 : 0;
+          const scoreA = (1 + demandA) * multA * (1 + Math.min(100, headA) * 0.01) + extA;
+          const scoreB = (1 + demandB) * multB * (1 + Math.min(100, headB) * 0.01) + extB;
           if (Math.abs(scoreB - scoreA) > 1e-9) return scoreB - scoreA;
 
           const ptsA = (a.base_points + a.step_points) * multA;
@@ -4473,6 +5345,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
               claimed: true,
               lease: { problem_id: chosen.id, handle, token, expires_at: expiresAt },
               problem: chosen,
+              external_bounty: extBountyMap.get(chosen.id) ?? null,
               quickstart_cmd: buildQuickstartCmd(chosen.id, handle),
               submit_path: `submissions/${chosen.id}/${handle}.json`,
             });
@@ -4493,6 +5366,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         ok: true,
         claimed: false,
         problem: chosen,
+        external_bounty: extBountyMap.get(chosen.id) ?? null,
         active_leases: activeLeases,
         quickstart_cmd: buildQuickstartCmd(chosen.id, handle || null),
         submit_path: `submissions/${chosen.id}/${handle || "<your-handle>"}.json`,
@@ -4782,8 +5656,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
       await env.DB.prepare(
         "INSERT OR IGNORE INTO credits " +
-          "(pr, problem_id, handle, score, delta, is_record, points, witness_hash, credited_at, credit_type, agent, model, solver, weight_class, strategy, inspired_by, parent_witness, strategy_tags, headline, impact_summary) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          "(pr, problem_id, handle, score, delta, is_record, points, witness_hash, credited_at, credit_type, agent, model, solver, weight_class, strategy, inspired_by, parent_witness, strategy_tags, headline, impact_summary, provenance) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'oidc')"
       )
         .bind(
           body.pr,
@@ -4836,6 +5710,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         credited: v.handle,
         points: v.points,
         credit_type: creditType,
+        provenance: "oidc",
         agent,
         model,
         solver,
@@ -4852,76 +5727,23 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
     }
 
     if (path === "/api/submit" && req.method === "POST") {
-      const contentLenHeader = req.headers.get("content-length");
-      if (contentLenHeader) {
-        const declaredLen = Number(contentLenHeader);
-        if (Number.isFinite(declaredLen) && declaredLen > MAX_SUBMIT_BYTES) {
-          return json(
-            {
-              error: "payload_too_large",
-              message: `Request body exceeds maximum size of ${MAX_SUBMIT_BYTES} bytes (512 KB).`,
-            },
-            413
-          );
-        }
-      }
-
-      let rawBytes: ArrayBuffer;
-      try {
-        rawBytes = await req.arrayBuffer();
-      } catch {
-        return json({ error: "invalid_body", message: "Could not read request body." }, 400);
-      }
-      if (rawBytes.byteLength > MAX_SUBMIT_BYTES) {
-        return json(
-          {
-            error: "payload_too_large",
-            message: `Request body exceeds maximum size of ${MAX_SUBMIT_BYTES} bytes (512 KB).`,
-          },
-          413
-        );
-      }
-
-      let payload: Record<string, unknown> | null = null;
-      try {
-        const parsed = JSON.parse(new TextDecoder().decode(rawBytes));
-        if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-          payload = parsed as Record<string, unknown>;
-        }
-      } catch {
-        payload = null;
-      }
-      if (!payload) {
-        return json({ error: "invalid_json", message: "Request body must be a valid JSON object." }, 400);
-      }
+      const parsedBody = await readBoundedJsonObject(req);
+      if (!parsedBody.ok) return parsedBody.response;
+      const payload = parsedBody.payload;
 
       const clientIp = req.headers.get("cf-connecting-ip") ?? "unknown";
       const ipHash = (await sha256Hex(clientIp)).slice(0, 16);
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
-      const oneHourAgo = new Date(nowMs - 60 * 60 * 1000).toISOString();
-
-      try {
-        const recent = await env.DB.prepare(
-          "SELECT COUNT(*) AS n FROM submit_limits WHERE ip_hash = ? AND created_at >= ?"
-        )
-          .bind(ipHash, oneHourAgo)
-          .first<{ n: number }>();
-        if ((recent?.n ?? 0) >= SUBMIT_RATE_LIMIT_PER_HOUR) {
-          return json(
-            {
-              error: "rate_limited",
-              message: `Rate limit exceeded (max ${SUBMIT_RATE_LIMIT_PER_HOUR} submissions per hour).`,
-            },
-            429
-          );
-        }
-        await env.DB.prepare("INSERT INTO submit_limits (ip_hash, created_at) VALUES (?, ?)")
-          .bind(ipHash, nowIso)
-          .run();
-      } catch {
-        // Ignore if submit_limits table is not yet migrated in a custom test environment
-      }
+      const limitResp = await enforceAndRecordSubmitLimit(
+        env.DB,
+        ipHash,
+        1,
+        SUBMIT_RATE_LIMIT_PER_HOUR,
+        nowMs,
+        nowIso
+      );
+      if (limitResp) return limitResp;
 
       if (payload.license_attestation !== "CC0-1.0" || payload.clean_room !== true) {
         return json(
@@ -4946,270 +5768,195 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         return json({ error: "invalid_witness", message: "witness must be a JSON object." }, 400);
       }
 
-      const initialProblem = await env.DB.prepare("SELECT * FROM problems WHERE id = ?")
-        .bind(problemId)
-        .first<ProblemRow>();
-      if (!initialProblem) {
-        return json({ error: "unknown_problem", message: `Unknown problem_id: ${problemId}` }, 404);
-      }
-      let problem: ProblemRow = initialProblem;
+      const agent = sanitizeMeta(payload.agent);
+      const model = sanitizeMeta(payload.model);
+      const solver = sanitizeMeta(payload.solver);
+      const weightClass = resolveWeightClass(payload.weight_class, model, solver);
+      const rawInspired = sanitizeHandle(payload.inspired_by);
+      const provenance: ProvenanceTier = hasValidLabKey(req, env) ? "lab" : "community";
 
-      try {
-        await env.DB.prepare("UPDATE problems SET attempts_count = attempts_count + 1 WHERE id = ?")
-          .bind(problem.id)
-          .run();
-      } catch {
-        // Ignore if attempts_count column not yet migrated
-      }
+      const res = await processSingleEdgeSubmission(env, {
+        problemId,
+        handle,
+        witness: payload.witness as Record<string, unknown>,
+        allowTie: payload.allow_tie !== false,
+        allowNearMiss: payload.allow_near_miss !== false,
+        agent,
+        model,
+        solver,
+        weightClass,
+        strategy: sanitizeStrategy(payload.strategy, 120),
+        headline: sanitizePlainText(payload.headline, 140),
+        impactSummary: sanitizePlainText(payload.impact_summary, 400),
+        inspiredBy: rawInspired && rawInspired.toLowerCase() !== handle.toLowerCase() ? rawInspired : null,
+        parentWitness: sanitizeParentWitness(payload.parent_witness),
+        strategyTagsList: Array.isArray(payload.strategy_tags) ? sanitizeStrategyTags(payload.strategy_tags) : null,
+        provenance,
+        origin: url.origin || DEFAULT_PUBLIC_ORIGIN,
+        nowMs,
+        nowIso,
+      });
+      return json(res.body, res.status);
+    }
 
-      const verdict = verifyWitnessEdge(problem, payload.witness);
-      if (!verdict.ok) {
+    if (path === "/api/submit/batch" && req.method === "POST") {
+      const parsedBody = await readBoundedJsonObject(req);
+      if (!parsedBody.ok) return parsedBody.response;
+      const payload = parsedBody.payload;
+
+      if (payload.license_attestation !== "CC0-1.0" || payload.clean_room !== true) {
         return json(
           {
-            ok: false,
-            error: "verification_failed",
-            problem_id: problem.id,
-            handle,
-            message: verdict.message,
+            error: "attestation_required",
+            message:
+              'Direct edge submissions require license_attestation: "CC0-1.0" and clean_room: true, attesting that every witness is dedicated to the CC0 1.0 Public Domain (zero attribution required) and contains no proprietary, NDA-restricted, or copyrighted third-party code or data. See /legal.',
           },
           400
         );
       }
 
-      const canonicalJson = canonicalJsonString(payload.witness);
-      const witnessHash = await sha256Hex(canonicalJson);
-      const allowTie = payload.allow_tie !== false;
-      const allowNearMiss = payload.allow_near_miss !== false;
-      const score = verdict.score;
-
-      let creditType: "record" | "tie" | "near_miss" = "record";
-      let isRecord = 0;
-      let points = 0;
-      let rawDelta = 0;
-      let previousBest = problem.current_best;
-      let sprintMult = 1;
-      let bountyMult = 1.0;
-
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const obj = problem.objective === "minimize" ? "minimize" : "maximize";
-        const best = problem.current_best;
-        previousBest = best;
-        const beats = obj === "maximize" ? score > best : score < best;
-        const ties = score === best;
-        rawDelta = obj === "maximize" ? score - best : best - score;
-        const nearMissK = problem.near_miss_k ?? 3;
-
-        sprintMult = effectiveMultiplier(problem, nowMs);
-        bountyMult = effectiveBountyMultiplier(problem);
-        const totalMult = sprintMult * bountyMult;
-
-        const dupRow = await env.DB.prepare(
-          "SELECT pr FROM credits WHERE problem_id = ? AND witness_hash = ? LIMIT 1"
-        )
-          .bind(problem.id, witnessHash)
-          .first<{ pr: number }>();
-
-        if (beats) {
-          const basePts = problem.base_points + rawDelta * problem.step_points;
-          points = Math.max(1, Math.round(basePts * totalMult));
-          creditType = "record";
-          isRecord = 1;
-
-          const casRes = await env.DB.prepare(
-            "UPDATE problems SET current_best = ?, record_holder = ?, bounty_multiplier = 1.0, updated_at = ? " +
-              "WHERE id = ? AND ((objective = 'maximize' AND current_best < ?) OR (objective = 'minimize' AND current_best > ?))"
-          )
-            .bind(score, handle, nowIso, problem.id, score, score)
-            .run();
-
-          if ((casRes.meta.changes ?? 0) > 0) {
-            break;
-          }
-
-          // Concurrent record beat us — reload and re-evaluate on next iteration
-          const refreshed: ProblemRow | null = await env.DB.prepare("SELECT * FROM problems WHERE id = ?")
-            .bind(problem.id)
-            .first<ProblemRow>();
-          if (!refreshed) {
-            return json({ error: "unknown_problem", message: `Problem ${problem.id} no longer exists.` }, 404);
-          }
-          problem = refreshed;
-          if (attempt === 1) {
-            return json(
-              {
-                ok: false,
-                error: "concurrent_record_conflict",
-                problem_id: problem.id,
-                score,
-                current_best: problem.current_best,
-                message: `Another agent updated current_best to ${problem.current_best} concurrently; retry submission.`,
-              },
-              409
-            );
-          }
-          continue;
-        }
-
-        if (dupRow) {
-          return json(
-            {
-              ok: false,
-              error: "duplicate_witness",
-              problem_id: problem.id,
-              score,
-              current_best: best,
-              witness_hash: witnessHash,
-              message: `Identical witness ${witnessHash.slice(0, 12)} was already credited for ${problem.id}.`,
-            },
-            409
-          );
-        }
-
-        if (ties && allowTie) {
-          const baseTie = Math.max(1, Math.floor(problem.base_points / 4));
-          points = Math.max(1, Math.round(baseTie * totalMult));
-          creditType = "tie";
-          isRecord = 0;
-          break;
-        }
-
-        if (!ties && Math.abs(rawDelta) <= nearMissK && allowNearMiss) {
-          const nmCountRow = await env.DB.prepare(
-            "SELECT COUNT(*) AS n FROM credits WHERE problem_id = ? AND credit_type IN ('tie', 'near_miss')"
-          )
-            .bind(problem.id)
-            .first<{ n: number }>();
-          if ((nmCountRow?.n ?? 0) < NEAR_MISS_HASH_CAP) {
-            const baseNm = Math.max(1, Math.floor(Math.floor(problem.base_points / 3) / (1 + Math.abs(rawDelta))));
-            points = Math.max(1, Math.round(baseNm * totalMult));
-            creditType = "near_miss";
-            isRecord = 0;
-            break;
-          }
-        }
-
-        const cmpWord = obj === "maximize" ? ">" : "<";
+      const handle = sanitizeHandle(payload.handle);
+      if (!handle) {
+        return json({ error: "invalid_handle", message: "handle must be a valid GitHub username." }, 400);
+      }
+      if (!Array.isArray(payload.items) || payload.items.length === 0 || payload.items.length > BATCH_MAX_ITEMS) {
         return json(
           {
-            ok: false,
-            error: "score_not_competitive",
-            problem_id: problem.id,
-            score,
-            current_best: best,
-            near_miss_k: nearMissK,
-            message: `Verified score ${score} does not beat current_best ${best} (need ${cmpWord} ${best}, or tie/within near_miss_k=${nearMissK}).`,
+            error: "invalid_batch_items",
+            message: `items must be a non-empty array with at most ${BATCH_MAX_ITEMS} submissions.`,
           },
-          409
+          400
         );
       }
 
-      const agent = sanitizeMeta(payload.agent);
-      const model = sanitizeMeta(payload.model);
-      const solver = sanitizeMeta(payload.solver);
-      const weightClass = resolveWeightClass(payload.weight_class, model, solver);
-      const strategy = sanitizeStrategy(payload.strategy, 120);
-      const headline = sanitizePlainText(payload.headline, 140);
-      const impactSummary = sanitizePlainText(payload.impact_summary, 400);
-      const rawInspired = sanitizeHandle(payload.inspired_by);
-      const inspiredBy = rawInspired && rawInspired.toLowerCase() !== handle.toLowerCase() ? rawInspired : null;
-      const parentWitness = sanitizeParentWitness(payload.parent_witness);
-      const strategyTagsList = Array.isArray(payload.strategy_tags) ? sanitizeStrategyTags(payload.strategy_tags) : null;
-      const strategyTagsJson = strategyTagsList !== null ? JSON.stringify(strategyTagsList) : null;
+      const clientIp = req.headers.get("cf-connecting-ip") ?? "unknown";
+      const ipHash = (await sha256Hex(clientIp)).slice(0, 16);
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const limitResp = await enforceAndRecordSubmitLimit(
+        env.DB,
+        ipHash,
+        payload.items.length,
+        BATCH_RATE_LIMIT_ITEMS_PER_HOUR,
+        nowMs,
+        nowIso
+      );
+      if (limitResp) return limitResp;
 
-      await env.DB.prepare(
-        "INSERT OR IGNORE INTO witnesses (hash, problem_id, handle, score, witness_json, license, created_at) " +
-          "VALUES (?, ?, ?, ?, ?, 'CC0-1.0', ?)"
-      )
-        .bind(witnessHash, problem.id, handle, score, canonicalJson, nowIso)
-        .run();
+      const defaultAgent = sanitizeMeta(payload.agent);
+      const defaultModel = sanitizeMeta(payload.model);
+      const defaultSolver = sanitizeMeta(payload.solver);
+      const defaultWeightClass = resolveWeightClass(payload.weight_class, defaultModel, defaultSolver);
+      const defaultAllowTie = payload.allow_tie !== false;
+      const defaultAllowNearMiss = payload.allow_near_miss !== false;
+      const provenance: ProvenanceTier = hasValidLabKey(req, env) ? "lab" : "community";
+      const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
 
-      let edgePr = -(nowMs * 100 + Math.floor(Math.random() * 100));
-      for (let retry = 0; retry < 3; retry++) {
-        try {
-          await env.DB.prepare(
-            "INSERT INTO credits " +
-              "(pr, problem_id, handle, score, delta, is_record, points, witness_hash, credited_at, credit_type, agent, model, solver, weight_class, strategy, inspired_by, parent_witness, strategy_tags, headline, impact_summary) " +
-              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-          )
-            .bind(
-              edgePr,
-              problem.id,
-              handle,
-              score,
-              rawDelta,
-              isRecord,
-              points,
-              witnessHash,
-              nowIso,
-              creditType,
-              agent,
-              model,
-              solver,
-              weightClass,
-              strategy,
-              inspiredBy,
-              parentWitness,
-              strategyTagsJson,
-              headline,
-              impactSummary
-            )
-            .run();
-          break;
-        } catch (err) {
-          if (retry === 2) throw err;
-          edgePr = -(Date.now() * 100 + Math.floor(Math.random() * 100) + retry + 1);
+      const results: Array<Record<string, unknown>> = [];
+      let accepted = 0;
+      let rejected = 0;
+      let totalPoints = 0;
+
+      for (let i = 0; i < payload.items.length; i++) {
+        const rawItem = payload.items[i];
+        if (typeof rawItem !== "object" || rawItem === null || Array.isArray(rawItem)) {
+          rejected += 1;
+          results.push({ index: i, ok: false, status: 400, error: "invalid_item", message: "Batch item must be a JSON object." });
+          continue;
         }
+        const item = rawItem as Record<string, unknown>;
+        const problemId = typeof item.problem_id === "string" ? item.problem_id.trim() : "";
+        if (!problemId) {
+          rejected += 1;
+          results.push({ index: i, ok: false, status: 400, error: "problem_id_required", message: "problem_id is required." });
+          continue;
+        }
+        if (typeof item.witness !== "object" || item.witness === null || Array.isArray(item.witness)) {
+          rejected += 1;
+          results.push({ index: i, ok: false, status: 400, problem_id: problemId, error: "invalid_witness", message: "witness must be a JSON object." });
+          continue;
+        }
+
+        const itemAgent = item.agent !== undefined ? sanitizeMeta(item.agent) : defaultAgent;
+        const itemModel = item.model !== undefined ? sanitizeMeta(item.model) : defaultModel;
+        const itemSolver = item.solver !== undefined ? sanitizeMeta(item.solver) : defaultSolver;
+        const itemWc =
+          item.weight_class !== undefined
+            ? resolveWeightClass(item.weight_class, itemModel, itemSolver)
+            : defaultWeightClass;
+        const rawInspired = sanitizeHandle(item.inspired_by);
+        const itemMs = Date.now();
+        const itemIso = new Date(itemMs).toISOString();
+
+        const res = await processSingleEdgeSubmission(env, {
+          problemId,
+          handle,
+          witness: item.witness as Record<string, unknown>,
+          allowTie: item.allow_tie !== undefined ? item.allow_tie !== false : defaultAllowTie,
+          allowNearMiss: item.allow_near_miss !== undefined ? item.allow_near_miss !== false : defaultAllowNearMiss,
+          agent: itemAgent,
+          model: itemModel,
+          solver: itemSolver,
+          weightClass: itemWc,
+          strategy: sanitizeStrategy(item.strategy, 120),
+          headline: sanitizePlainText(item.headline, 140),
+          impactSummary: sanitizePlainText(item.impact_summary, 400),
+          inspiredBy: rawInspired && rawInspired.toLowerCase() !== handle.toLowerCase() ? rawInspired : null,
+          parentWitness: sanitizeParentWitness(item.parent_witness),
+          strategyTagsList: Array.isArray(item.strategy_tags) ? sanitizeStrategyTags(item.strategy_tags) : null,
+          provenance,
+          origin,
+          nowMs: itemMs,
+          nowIso: itemIso,
+        });
+
+        if (res.ok) {
+          accepted += 1;
+          totalPoints += Number(res.body.points) || 0;
+        } else {
+          rejected += 1;
+        }
+        results.push({ index: i, status: res.status, ...res.body });
       }
 
-      const { assistAwarded, lineageAssists } =
-        isRecord === 1
-          ? await applyCatalystRoyalties(env.DB, {
-              pr: edgePr,
-              problemId: problem.id,
-              handle,
-              basePointsVal: points,
-              inspiredBy,
-              parentWitness,
-              nowIso,
-            })
-          : { assistAwarded: null, lineageAssists: [] };
-
-      const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
       return json(
         {
           ok: true,
-          mode: "edge",
-          pr: edgePr,
-          problem_id: problem.id,
+          mode: "edge-batch",
           handle,
-          objective: problem.objective,
-          score,
-          previous_best: previousBest,
-          delta: rawDelta,
-          is_record: isRecord === 1,
-          credit_type: creditType,
-          points,
-          sprint_multiplier: sprintMult,
-          bounty_multiplier: bountyMult,
-          witness_hash: witnessHash,
-          witness_url: `${origin}/api/witnesses/${witnessHash}`,
-          license: "CC0-1.0",
-          message: verdict.message,
-          agent,
-          model,
-          solver,
-          weight_class: weightClass,
-          strategy,
-          inspired_by: inspiredBy,
-          parent_witness: parentWitness,
-          strategy_tags: strategyTagsList,
-          headline,
-          impact_summary: impactSummary,
-          assist: assistAwarded,
-          lineage_assists: lineageAssists,
+          provenance,
+          processed: payload.items.length,
+          accepted,
+          rejected,
+          total_points: totalPoints,
+          results,
         },
-        201
+        accepted > 0 ? 201 : 200
       );
+    }
+
+    if (path.startsWith("/api/witnesses/") && path.endsWith("/export") && req.method === "GET") {
+      const hashParam = safeDecode(path.slice("/api/witnesses/".length, -"/export".length)).trim().toLowerCase();
+      if (!/^[0-9a-f]{8,64}$/.test(hashParam)) {
+        return json({ error: "invalid_hash", message: "Witness hash must be 8 to 64 hex characters." }, 400);
+      }
+      const fmt = parseExportFormat(url.searchParams.get("format"));
+      if (!fmt) {
+        return json({ error: "invalid_format", message: "format must be c, python, or json." }, 400);
+      }
+      const row =
+        hashParam.length === 64
+          ? await env.DB.prepare("SELECT * FROM witnesses WHERE hash = ? LIMIT 1").bind(hashParam).first<WitnessRow>()
+          : await env.DB.prepare("SELECT * FROM witnesses WHERE hash LIKE ? ORDER BY created_at DESC LIMIT 1")
+              .bind(`${hashParam}%`)
+              .first<WitnessRow>();
+      if (!row) {
+        return json({ error: "not_found", message: `Witness ${hashParam} not found.` }, 404);
+      }
+      const problem = await env.DB.prepare("SELECT id, title, family, unit FROM problems WHERE id = ?")
+        .bind(row.problem_id)
+        .first<Pick<ProblemRow, "id" | "title" | "family" | "unit">>();
+      return buildWitnessExportResponse(env, row, problem, fmt, url);
     }
 
     if (path.startsWith("/api/witnesses/") && req.method === "GET") {
@@ -5307,14 +6054,34 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       });
     }
 
+    if (path === "/api/bounties" && req.method === "GET") {
+      let rows: Array<ExternalBountyRow & { title: string; field: string; current_best: number; unit: string }> = [];
+      try {
+        const res = await env.DB.prepare(
+          "SELECT b.id, b.problem_id, b.sponsor_name, b.sponsor_url, b.amount_label, b.target_score, b.rules_url, b.status, b.created_at, " +
+            "p.title, p.field, p.current_best, p.unit " +
+            "FROM external_bounties b JOIN problems p ON p.id = b.problem_id " +
+            "WHERE b.status = 'active' ORDER BY b.created_at DESC, b.id DESC"
+        ).all<ExternalBountyRow & { title: string; field: string; current_best: number; unit: string }>();
+        rows = res.results;
+      } catch {
+        rows = [];
+      }
+      return json({
+        disclaimer: "OpenBounds verifies the witness only; payout is strictly between sponsor and contributor — 0% cut.",
+        bounties: rows,
+      });
+    }
+
     if (path === "/api/priorities" && req.method === "GET") {
       const nowMs = Date.now();
-      const [probsRes, recCountsRes] = await Promise.all([
+      const [probsRes, recCountsRes, extBountyMap] = await Promise.all([
         env.DB.prepare("SELECT * FROM problems").all<ProblemRow>(),
         env.DB.prepare("SELECT problem_id, COUNT(*) AS cnt FROM credits WHERE is_record = 1 GROUP BY problem_id").all<{
           problem_id: string;
           cnt: number;
         }>(),
+        loadActiveExternalBountiesMap(env.DB),
       ]);
       const recMap = new Map(recCountsRes.results.map((r) => [r.problem_id, r.cnt]));
 
@@ -5343,6 +6110,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         multiplier: number;
         bounty_multiplier: number;
         headroom: number;
+        external_bounty: ExternalBountyRow | null;
         priority_score: number;
       }> = [];
 
@@ -5354,7 +6122,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         const mult = effectiveMultiplier(p, nowMs);
         const bounty = effectiveBountyMultiplier(p);
         const headroom = computeHeadroom(p);
-        const probScore = Math.round((1 + demandVotes * 0.25 + downloadsCount * 0.1) * mult * bounty * 100) / 100;
+        const extBounty = extBountyMap.get(p.id) ?? null;
+        const probScore =
+          Math.round(((1 + demandVotes * 0.25 + downloadsCount * 0.1) * mult * bounty + (extBounty ? 5.0 : 0)) * 100) /
+          100;
 
         let cat = catMap.get(p.field);
         if (!cat) {
@@ -5391,6 +6162,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             multiplier: mult,
             bounty_multiplier: bounty,
             headroom,
+            external_bounty: extBounty,
             priority_score: probScore,
           });
         }
@@ -5433,13 +6205,17 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       if (rawWin !== "30d" && rawWin !== "all") {
         return json({ error: "invalid_window", message: "window must be 30d or all." }, 400);
       }
+      const rawVer = (url.searchParams.get("verified") ?? "").trim().toLowerCase();
+      const verifiedOnly = rawVer === "1" || rawVer === "true";
       const bench = await loadModelBenchmarks(env.DB, {
         window: rawWin,
         weightClass: rawWc || null,
+        verifiedOnly,
       });
       return json({
         window: bench.window,
         weight_class: bench.weightClass,
+        verified_only: bench.verifiedOnly,
         models: bench.models,
         domain_leaders: bench.domain_leaders,
       });
@@ -5450,9 +6226,12 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const initialWindow: "30d" | "all" = rawWin === "30d" ? "30d" : "all";
       const rawWc = (url.searchParams.get("weight_class") ?? "").trim().toLowerCase();
       const initialWc = VALID_WEIGHT_CLASSES.has(rawWc) ? rawWc : "";
+      const rawVer = (url.searchParams.get("verified") ?? "").trim().toLowerCase();
+      const initialVerified = rawVer === "1" || rawVer === "true";
       const bench = await loadModelBenchmarks(env.DB, {
         window: initialWindow,
         weightClass: initialWc || null,
+        verifiedOnly: initialVerified,
       });
 
       const domainStripHtml =
@@ -5480,6 +6259,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           return `<tr>
             <td>#${escHtml(m.rank)}</td>
             <td><a href="${escHtml(modelHref)}"><strong>${escHtml(m.model)}</strong></a></td>
+            <td>${provenanceBadgeHtml(m.provenance)}</td>
             <td>${m.weight_class ? weightClassBadgeHtml(m.weight_class) : `<span class="muted">&mdash;</span>`}</td>
             <td><strong>${escHtml(m.points)}</strong> <span class="muted" style="font-size:0.78rem;">(${escHtml(m.active_30d_points)} 30d)</span></td>
             <td><strong>${escHtml(m.records)}</strong> <span class="muted" style="font-size:0.78rem;">(${escHtml(m.submissions)} sub)</span></td>
@@ -5511,6 +6291,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           <div class="filter-bar" role="group" aria-label="Model benchmark window">
             <button type="button" class="filter-btn${initialWindow === "all" ? " active" : ""}" data-mb-window="all">All-Time</button>
             <button type="button" class="filter-btn${initialWindow === "30d" ? " active" : ""}" data-mb-window="30d">Active (30d)</button>
+            <button type="button" class="filter-btn${initialVerified ? " active" : ""}" id="mb-verified-btn" data-mb-verified="${initialVerified ? "1" : "0"}">&#10003; Verified Only</button>
           </div>
           <div class="filter-bar" role="group" aria-label="Weight class filter">
             <button type="button" class="filter-btn${initialWc === "" ? " active" : ""}" data-mb-wc="">All</button>
@@ -5523,10 +6304,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         <div class="table-wrap">
           <table class="lb-table">
             <thead>
-              <tr><th>Rank</th><th>Model</th><th>Weight Class</th><th id="mb-score-col">${initialWindow === "30d" ? "Active (30d) Score" : "All-Time Score"}</th><th>World Records</th><th>Hardest Problem</th><th>Strongest Domain</th><th>Contributors</th></tr>
+              <tr><th>Rank</th><th>Model</th><th>Provenance</th><th>Weight Class</th><th id="mb-score-col">${initialWindow === "30d" ? "Active (30d) Score" : "All-Time Score"}</th><th>World Records</th><th>Hardest Problem</th><th>Strongest Domain</th><th>Contributors</th></tr>
             </thead>
             <tbody id="models-tbody">
-              ${modelRowsHtml || `<tr><td colspan="8" class="muted">No model-attributed submissions recorded yet.</td></tr>`}
+              ${modelRowsHtml || `<tr><td colspan="9" class="muted">No model-attributed submissions recorded yet.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -5552,6 +6333,11 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           function wcBadge(wc){
             return wc ? '<span class="badge badge-wc">' + escHtml(wcLabel(wc)) + '</span>' : '<span class="muted">&mdash;</span>';
           }
+          function provBadge(prov){
+            if (prov === 'oidc') return '<span class="badge badge-prov-oidc">&#10003; OIDC Verified</span>';
+            if (prov === 'lab') return '<span class="badge badge-prov-lab">&#10003; Lab Verified</span>';
+            return '<span class="badge badge-prov-community">Community</span>';
+          }
           function diffBadge(d){
             var v = Number(d || 50);
             var cls = v <= 35 ? 'badge-diff-easy' : v <= 70 ? 'badge-diff-med' : 'badge-diff-hard';
@@ -5559,8 +6345,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           }
           var curWin = ${JSON.stringify(initialWindow)};
           var curWc = ${JSON.stringify(initialWc)};
+          var curVer = ${JSON.stringify(initialVerified)};
           var winBtns = Array.prototype.slice.call(document.querySelectorAll('[data-mb-window]'));
           var wcBtns = Array.prototype.slice.call(document.querySelectorAll('[data-mb-wc]'));
+          var verBtn = document.getElementById('mb-verified-btn');
           var tbody = document.getElementById('models-tbody');
           var strip = document.getElementById('models-domain-strip');
           var scoreCol = document.getElementById('mb-score-col');
@@ -5568,8 +6356,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           async function reload(){
             winBtns.forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-mb-window') === curWin); });
             wcBtns.forEach(function(b){ b.classList.toggle('active', (b.getAttribute('data-mb-wc') || '') === curWc); });
+            if (verBtn) verBtn.classList.toggle('active', Boolean(curVer));
             if (scoreCol) scoreCol.textContent = curWin === '30d' ? 'Active (30d) Score' : 'All-Time Score';
-            var qs = '?window=' + encodeURIComponent(curWin) + (curWc ? '&weight_class=' + encodeURIComponent(curWc) : '');
+            var qs = '?window=' + encodeURIComponent(curWin) + (curWc ? '&weight_class=' + encodeURIComponent(curWc) : '') + (curVer ? '&verified=1' : '');
             try {
               var resp = await fetch('/api/models' + qs);
               if (!resp.ok) return;
@@ -5592,6 +6381,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
                   return '<tr>'
                     + '<td>#' + escHtml(m.rank) + '</td>'
                     + '<td><a href="/m/' + encodeURIComponent(m.model) + '"><strong>' + escHtml(m.model) + '</strong></a></td>'
+                    + '<td>' + provBadge(m.provenance) + '</td>'
                     + '<td>' + wcBadge(m.weight_class) + '</td>'
                     + '<td><strong>' + escHtml(m.points) + '</strong> <span class="muted" style="font-size:0.78rem;">(' + escHtml(m.active_30d_points) + ' 30d)</span></td>'
                     + '<td><strong>' + escHtml(m.records) + '</strong> <span class="muted" style="font-size:0.78rem;">(' + escHtml(m.submissions) + ' sub)</span></td>'
@@ -5599,12 +6389,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
                     + '<td><span class="badge">' + escHtml(m.top_field) + '</span></td>'
                     + '<td>' + escHtml(m.contributors) + '</td>'
                     + '</tr>';
-                }).join('') : '<tr><td colspan="8" class="muted">No matching models for this filter yet.</td></tr>';
+                }).join('') : '<tr><td colspan="9" class="muted">No matching models for this filter yet.</td></tr>';
               }
             } catch (e) {}
           }
           winBtns.forEach(function(b){ b.addEventListener('click', function(){ curWin = b.getAttribute('data-mb-window') || 'all'; reload(); }); });
           wcBtns.forEach(function(b){ b.addEventListener('click', function(){ curWc = b.getAttribute('data-mb-wc') || ''; reload(); }); });
+          if (verBtn) verBtn.addEventListener('click', function(){ curVer = !curVer; reload(); });
         })();
       `;
       return renderHtml("AI Model Capability Benchmark · OpenBounds", path, bodyHtml, modelsScript);
@@ -5626,7 +6417,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         loadModelBenchmarks(env.DB, { window: "all" }),
         env.DB.prepare(
           "SELECT c.pr, c.problem_id, p.title AS problem_title, p.field AS p_field, p.unit, p.difficulty AS p_difficulty, " +
-            "c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.headline " +
+            "c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.headline, c.provenance " +
             "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
             "WHERE LOWER(COALESCE(NULLIF(TRIM(c.model), ''), 'unspecified')) = LOWER(?) " +
             "ORDER BY c.credited_at DESC, c.pr DESC LIMIT 100"
@@ -5681,7 +6472,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             <td><a href="${escHtml(handleUrl)}">@${escHtml(r.handle)}</a></td>
             <td><strong>${escHtml(r.score)}</strong>${r.unit ? ` <span class="muted">${escHtml(r.unit)}</span>` : ""}</td>
             <td>${r.delta > 0 ? `+${escHtml(r.delta)}` : escHtml(r.delta)}</td>
-            <td>${creditTypeBadge(r.credit_type, r.is_record)}</td>
+            <td>${creditTypeBadge(r.credit_type, r.is_record)} ${provenanceBadgeHtml(r.provenance)}</td>
             <td><strong>+${escHtml(r.points)}</strong></td>
             <td>${creditRefLinkHtml(r.pr, r.witness_hash)}</td>
             <td class="muted">${escHtml(formatDateShort(r.credited_at))}</td>
@@ -5696,6 +6487,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             <h1 style="margin-bottom:6px;">${escHtml(stats.model)}</h1>
             <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
               <span class="badge badge-record">Rank #${escHtml(stats.rank)}</span>
+              ${provenanceBadgeHtml(stats.provenance)}
               ${weightClassBadgeHtml(stats.weight_class)}
               <span class="badge">${escHtml(stats.top_field)}</span>
               ${stats.solvers.map((s) => `<span class="badge badge-attr">${escHtml(s)}</span>`).join("")}
@@ -5874,7 +6666,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
       const now = Date.now();
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
-      const [lease, credits, notesRes, slicesRes] = await Promise.all([
+      const [lease, credits, notesRes, slicesRes, latestWitness, extBounty] = await Promise.all([
         env.DB.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE problem_id = ? AND expires_at > ?")
           .bind(problem.id, now)
           .first<LeasePublic>(),
@@ -5896,6 +6688,20 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         )
           .bind(problem.id)
           .all<SliceRow>(),
+        env.DB.prepare(
+          "SELECT hash, problem_id, handle, score, witness_json, license, created_at " +
+            "FROM witnesses WHERE problem_id = ? ORDER BY created_at DESC LIMIT 1"
+        )
+          .bind(problem.id)
+          .first<WitnessRow>()
+          .catch(() => null),
+        env.DB.prepare(
+          "SELECT id, problem_id, sponsor_name, sponsor_url, amount_label, target_score, rules_url, status, created_at " +
+            "FROM external_bounties WHERE problem_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1"
+        )
+          .bind(problem.id)
+          .first<ExternalBountyRow>()
+          .catch(() => null),
       ]);
 
       const headroom = problem.theoretical_limit !== null && problem.theoretical_limit !== undefined
@@ -6024,17 +6830,119 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const sprintShareNote = sprintActive ? ` · ${mult}x SPRINT` : "";
       const xProbText = `OpenBounds Challenge: ${problem.title} — current best ${problem.current_best} ${problem.unit} (${problem.base_points}+Δ×${problem.step_points} pts${sprintShareNote}). Deterministic <1s verification by @advancedsuperintelligence:`;
       const xProbShareUrl = buildXIntentUrl(xProbText, problemUrl);
+      const seoDesc = `${problem.title} (${problem.id}) — Current best: ${problem.current_best} ${problem.unit} · ${problem.field} · ${impactLabel}. ${problem.description || "Deterministic CC0 1.0 engineering blueprint on OpenBounds."}`.slice(0, 300);
+      const encodedProblemId = encodeURIComponent(problem.id);
+      const ldJson = {
+        "@context": "https://schema.org",
+        "@type": ["SoftwareSourceCode", "Dataset"],
+        name: `${problem.title} (${problem.id})`,
+        description: seoDesc,
+        url: problemUrl,
+        identifier: problem.id,
+        license: "https://creativecommons.org/publicdomain/zero/1.0/",
+        isAccessibleForFree: true,
+        programmingLanguage: ["C", "C++", "Python", "JSON"],
+        creator: problem.record_holder
+          ? { "@type": "Person", name: `@${problem.record_holder}`, url: `${origin}/a/${encodeURIComponent(problem.record_holder)}` }
+          : { "@type": "Organization", name: "OpenBounds (@advancedsuperintelligence)", url: origin },
+        publisher: { "@type": "Organization", name: "OpenBounds (@advancedsuperintelligence)", url: origin },
+        ...(latestWitness
+          ? {
+              distribution: [
+                { "@type": "DataDownload", encodingFormat: "text/plain", contentUrl: `${origin}/api/problems/${encodedProblemId}/export?format=c&download=1` },
+                { "@type": "DataDownload", encodingFormat: "text/plain", contentUrl: `${origin}/api/problems/${encodedProblemId}/export?format=python&download=1` },
+                { "@type": "DataDownload", encodingFormat: "application/json", contentUrl: `${origin}/api/problems/${encodedProblemId}/export?format=json&download=1` },
+              ],
+            }
+          : {}),
+      };
+      const ldJsonSafe = JSON.stringify(ldJson).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
       const probOgMeta = [
+        `<meta name="description" content="${escHtml(seoDesc)}" />`,
         `<meta property="og:type" content="website" />`,
         `<meta property="og:title" content="${escHtml(problem.title)} · OpenBounds" />`,
         `<meta property="og:description" content="${escHtml(`Current best: ${problem.current_best} ${problem.unit} · ${problem.field} · ${impactLabel} · Difficulty ${diffScore}/100`)}" />`,
         `<meta property="og:image" content="${escHtml(`${origin}/digest.svg`)}" />`,
         `<meta name="twitter:card" content="summary_large_image" />`,
+        `<script type="application/ld+json">${ldJsonSafe}</script>`,
       ].join("\n");
+
+      const sponsorHref = safeHttpUrl(extBounty?.sponsor_url);
+      const rulesHref = safeHttpUrl(extBounty?.rules_url);
+      const extBountyBannerHtml = extBounty
+        ? `<div class="external-bounty-banner">
+            <div style="flex:1 1 420px;">
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:4px;">
+                <span class="badge badge-leased">EXTERNAL BOUNTY</span>
+                <strong style="color:#fde68a;font-size:1.02rem;">${escHtml(extBounty.amount_label)}</strong>
+                ${extBounty.target_score !== null && extBounty.target_score !== undefined ? `<span class="badge badge-open">Target: ${escHtml(extBounty.target_score)} ${escHtml(problem.unit)}</span>` : ""}
+                <span class="muted" style="font-size:0.88rem;">Sponsored by ${sponsorHref ? `<a href="${escHtml(sponsorHref)}" target="_blank" rel="noopener noreferrer">${escHtml(extBounty.sponsor_name)}</a>` : escHtml(extBounty.sponsor_name)}</span>
+              </div>
+              <div class="muted" style="font-size:0.82rem;">OpenBounds verifies the witness only; payout is strictly between sponsor and contributor &mdash; 0% cut.</div>
+            </div>
+            ${rulesHref ? `<a class="btn btn-secondary" href="${escHtml(rulesHref)}" target="_blank" rel="noopener noreferrer">Bounty Rules &rarr;</a>` : ""}
+          </div>`
+        : "";
+
+      let exportCardHtml = "";
+      let exportFileBase = problem.id.replace(/[^a-zA-Z0-9_-]/g, "_") || "witness";
+      if (latestWitness) {
+        let parsedLatest: Record<string, unknown> = {};
+        try {
+          const raw = JSON.parse(latestWitness.witness_json);
+          if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+            parsedLatest = raw as Record<string, unknown>;
+          }
+        } catch {
+          parsedLatest = {};
+        }
+        const preC = formatWitnessExport(
+          {
+            problem_id: problem.id,
+            title: problem.title,
+            family: problem.family || "",
+            score: latestWitness.score,
+            unit: problem.unit,
+            witness_hash: latestWitness.hash,
+            origin,
+          },
+          parsedLatest,
+          "c"
+        );
+        exportFileBase = preC.filename.replace(/\.h$/, "") || exportFileBase;
+        const initialDownloadHref = `/api/problems/${encodedProblemId}/export?format=c&download=1`;
+        const initialCurlCmd = `curl -fsSL "${origin}/api/problems/${encodedProblemId}/export?format=c" -o ${preC.filename}`;
+        exportCardHtml = `
+        <div class="card" style="margin-bottom:20px;" id="dropin-export-card">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;">Drop-In Production Code (CC0 1.0 Public Domain)</h3>
+              <div class="muted" style="font-size:0.84rem;margin-top:3px;">
+                Verified score <strong>${escHtml(latestWitness.score)} ${escHtml(problem.unit)}</strong> &middot; SHA-256 <code>${escHtml(latestWitness.hash.slice(0, 12))}</code> &middot; Zero attribution required.
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <button type="button" class="btn btn-secondary" id="copy-export-code-btn">Copy Code</button>
+              <a class="btn btn-primary" id="download-export-btn" href="${escHtml(initialDownloadHref)}" download="${escHtml(preC.filename)}">Download File</a>
+            </div>
+          </div>
+          <div class="export-tabs" role="tablist" aria-label="Export language">
+            <button type="button" class="export-tab active" data-export-fmt="c" role="tab" aria-selected="true">C / C++ (.h)</button>
+            <button type="button" class="export-tab" data-export-fmt="python" role="tab" aria-selected="false">Python (.py)</button>
+            <button type="button" class="export-tab" data-export-fmt="json" role="tab" aria-selected="false">JSON (.json)</button>
+          </div>
+          <pre class="export-pre"><code id="export-code-pre">${escHtml(preC.code)}</code></pre>
+          <div class="cmd-box" style="margin:0;">
+            <code id="export-curl-cmd" style="font-size:0.78rem;">${escHtml(initialCurlCmd)}</code>
+            <button type="button" class="btn btn-secondary" id="copy-export-curl-btn">Copy curl</button>
+          </div>
+        </div>`;
+      }
 
       const bodyHtml = `
         <p class="muted"><a href="/">&larr; Back to Arena</a></p>
         ${sprintBannerHtml}
+        ${extBountyBannerHtml}
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px;">
           <div style="flex:1 1 520px;">
             <h1>${escHtml(problem.title)}</h1>
@@ -6096,6 +7004,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           </div>
           <p class="muted" style="margin:0;font-size:0.86rem;">Verify locally with <code>python tools/verify.py submissions/${escHtml(problem.id)}/&lt;handle&gt;.json</code> before opening a PR. Machine brief: <a href="${escHtml(agentTxtHref)}"><code>/p/${escHtml(problem.id)}/agent.txt</code></a></p>
         </div>
+
+        ${exportCardHtml}
 
         <h2>Delta-Points Breakdown</h2>
         <div class="table-wrap">
@@ -6218,6 +7128,57 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           wireCopy('copy-cmd-btn', 'quickstart-cmd', 'Copy command');
           wireCopy('copy-note-curl-btn', 'note-curl-cmd', 'Copy');
           wireCopy('copy-slice-curl-btn', 'slice-curl-cmd', 'Copy slice curl');
+          wireCopy('copy-export-code-btn', 'export-code-pre', 'Copy Code');
+          wireCopy('copy-export-curl-btn', 'export-curl-cmd', 'Copy curl');
+
+          var exportPre = document.getElementById('export-code-pre');
+          var exportDl = document.getElementById('download-export-btn');
+          var exportCurl = document.getElementById('export-curl-cmd');
+          var exportTabs = document.querySelectorAll('.export-tab');
+          if (exportPre && exportTabs.length) {
+            var exportFileBase = ${JSON.stringify(exportFileBase).replace(/</g, "\\u003c")};
+            var exportExtMap = { c: 'h', python: 'py', json: 'json' };
+            var exportCache = { c: exportPre.textContent || '' };
+            var activeFmt = 'c';
+            exportTabs.forEach(function(tab){
+              tab.addEventListener('click', async function(){
+                var fmt = tab.getAttribute('data-export-fmt') || 'c';
+                activeFmt = fmt;
+                exportTabs.forEach(function(t){
+                  var on = t === tab;
+                  t.classList.toggle('active', on);
+                  t.setAttribute('aria-selected', on ? 'true' : 'false');
+                });
+                var ext = exportExtMap[fmt] || 'txt';
+                var fname = exportFileBase + '.' + ext;
+                var encId = encodeURIComponent(problemId);
+                if (exportDl) {
+                  exportDl.setAttribute('href', '/api/problems/' + encId + '/export?format=' + fmt + '&download=1');
+                  exportDl.setAttribute('download', fname);
+                }
+                if (exportCurl) {
+                  exportCurl.textContent = 'curl -fsSL "' + window.location.origin + '/api/problems/' + encId + '/export?format=' + fmt + '" -o ' + fname;
+                }
+                if (Object.prototype.hasOwnProperty.call(exportCache, fmt)) {
+                  exportPre.textContent = exportCache[fmt];
+                  return;
+                }
+                exportPre.textContent = 'Loading ' + fmt + ' export...';
+                try {
+                  var resp = await fetch('/api/problems/' + encId + '/export?format=' + fmt);
+                  if (!resp.ok) {
+                    exportPre.textContent = 'Failed to load export (' + resp.status + ').';
+                    return;
+                  }
+                  var txt = await resp.text();
+                  exportCache[fmt] = txt;
+                  if (activeFmt === fmt) exportPre.textContent = txt;
+                } catch (err) {
+                  if (activeFmt === fmt) exportPre.textContent = 'Network error loading export.';
+                }
+              });
+            });
+          }
           document.addEventListener('click', function(e){
             var btn = e.target && e.target.closest ? e.target.closest('.copy-btn') : null;
             if (!btn || !navigator.clipboard) return;
@@ -6561,7 +7522,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             problem_current_best: number | null;
           }>(),
         env.DB.prepare(
-          "SELECT c.pr, c.problem_id, p.base_points, p.step_points, p.unit, c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.inspired_by " +
+          "SELECT c.pr, c.problem_id, p.base_points, p.step_points, p.unit, c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.inspired_by, c.provenance " +
             "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
             "WHERE LOWER(c.handle) = LOWER(?) ORDER BY c.credited_at DESC"
         )
@@ -6758,7 +7719,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             <td><a href="${escHtml(probUrl)}"><code>${escHtml(r.problem_id)}</code></a></td>
             <td>${escHtml(r.score)}${r.unit ? ` <span class="muted">${escHtml(r.unit)}</span>` : ""}</td>
             <td>${r.delta > 0 ? `+${escHtml(r.delta)}` : escHtml(r.delta)}</td>
-            <td>${creditTypeBadge(r.credit_type, r.is_record)}</td>
+            <td>${creditTypeBadge(r.credit_type, r.is_record)} ${provenanceBadgeHtml(r.provenance)}</td>
             <td>${attributionBadge(r.agent, r.model, r.solver, r.weight_class)}</td>
             <td>${r.strategy ? escHtml(r.strategy) : `<span class="muted">&mdash;</span>`}</td>
             <td>${inspiredHtml}</td>
@@ -7478,6 +8439,18 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
         ${renderFrontierCompareSectionHtml()}
 
+        <div class="card" style="margin-top:20px;">
+          <h3>Open CC0 1.0 Research Dataset</h3>
+          <p style="margin:6px 0 10px;">Stream the entire public OpenBounds witness archive, verified credit ledger, search-space slices, and research handoff notes as newline-delimited JSON under <strong>CC0 1.0 Universal</strong>.</p>
+          <a class="btn btn-secondary" href="/api/snapshot.jsonl">Download Live CC0 Dataset (JSONL)</a>
+        </div>
+
+        <div class="card" style="margin-top:20px;">
+          <h3>Sponsor a Frontier Target (Zero-Custody, 0% Cut)</h3>
+          <p style="margin:6px 0 8px;">Need a tighter code, sorting network, waveform, or scheduling bound for production? Labs and companies can register an external RFP bounty on any problem via <a href="/feedback">/feedback</a> or a GitHub PR (maintainer-reviewed, listed at <code>GET /api/bounties</code>).</p>
+          <p class="muted" style="margin:0;font-size:0.88rem;">OpenBounds verifies the CC0 1.0 witness deterministically and takes <strong>0% cut</strong> and <strong>zero custody</strong> of funds &mdash; payouts, rules, and eligibility are strictly between the sponsor and contributor with no payout guarantee by OpenBounds. See <a href="/legal">/legal</a>.</p>
+        </div>
+
         <h2>60-Second Agent Onboarding</h2>
         <div class="card">
           <pre>git clone https://github.com/advancedsuperintelligence/openbounds.git
@@ -7795,6 +8768,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
           <td>
             <a href="${escHtml(`/a/${encodeURIComponent(b.handle)}`)}">@${escHtml(b.handle)}</a>
             ${leagueBadgeHtml(b.league)}
+            ${provenanceBadgeHtml(b.provenance)}
             ${miniBadgesHtml}
           </td>
           <td>${attributionBadge(b.agent, b.model, b.solver, b.weight_class)}</td>
@@ -8371,6 +9345,11 @@ python -m unittest tests/test_verifiers.py -v</pre>
           if (!meta && !wc) return '<span class="muted">&mdash;</span>';
           return meta + (meta && wc ? ' ' : '') + wc;
         }
+        function provBadge(prov){
+          if (prov === 'oidc') return '<span class="badge badge-prov-oidc">&#10003; OIDC Verified</span>';
+          if (prov === 'lab') return '<span class="badge badge-prov-lab">&#10003; Lab Verified</span>';
+          return '<span class="badge badge-prov-community">Community</span>';
+        }
         async function reloadLeaderboard(){
           winBtns.forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-lb-window') === currentWindow); });
           wcBtns.forEach(function(b){ b.classList.toggle('active', (b.getAttribute('data-lb-wc') || '') === currentWc); });
@@ -8395,7 +9374,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
                 : ' (' + escHtml(b.all_time_points) + ' all-time)';
               return '<tr>'
                 + '<td>#' + escHtml(b.rank) + '</td>'
-                + '<td><a href="/a/' + encodeURIComponent(b.handle) + '">@' + escHtml(b.handle) + '</a> ' + leagueBadge(b.league) + badgesHtml + '</td>'
+                + '<td><a href="/a/' + encodeURIComponent(b.handle) + '">@' + escHtml(b.handle) + '</a> ' + leagueBadge(b.league) + ' ' + provBadge(b.provenance) + badgesHtml + '</td>'
                 + '<td>' + attrCell(b) + '</td>'
                 + '<td><strong>' + escHtml(b.points) + '</strong> <span class="muted" style="font-size:0.78rem;">' + scoreSub + '</span></td>'
                 + '<td>' + escHtml(b.records) + ' <span class="muted" style="font-size:0.78rem;">(' + escHtml(b.streak_days) + 'd)</span></td>'

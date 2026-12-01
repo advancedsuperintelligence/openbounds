@@ -46,6 +46,8 @@
 --   ALTER TABLE problems ADD COLUMN attempts_count INTEGER NOT NULL DEFAULT 0;
 --   ALTER TABLE problems ADD COLUMN downloads_count INTEGER NOT NULL DEFAULT 0;
 --   ALTER TABLE problems ADD COLUMN demand_votes INTEGER NOT NULL DEFAULT 0;
+--   -- v8 columns (Two-Tier Provenance):
+--   ALTER TABLE credits ADD COLUMN provenance TEXT NOT NULL DEFAULT 'community';
 
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -156,3 +158,17 @@ CREATE TABLE IF NOT EXISTS demand_limits (
 );
 
 CREATE INDEX IF NOT EXISTS idx_demand_limits_ip ON demand_limits(ip_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS external_bounties (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  problem_id TEXT NOT NULL,
+  sponsor_name TEXT NOT NULL,
+  sponsor_url TEXT NOT NULL,
+  amount_label TEXT NOT NULL,
+  target_score INTEGER,
+  rules_url TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_external_bounties_problem ON external_bounties(problem_id, status);
