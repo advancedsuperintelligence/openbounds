@@ -1,0 +1,38 @@
+name: check-submission
+on:
+  pull_request:
+    paths: ["submissions/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run verifier unit tests
+        run: python -m unittest tests/test_verifiers.py -v
+      - name: Verify changed submission file
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- submissions/)
+          COUNT=$(echo "$CHANGED" | grep -c '\.json$' || true)
+          if [ "$COUNT" -ne 1 ]; then
+            echo "PR must add/update exactly 1 submissions/<problem_id>/<handle>.json file (got $COUNT)"
+            exit 1
+          fi
+          ALL_CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          if [ "$ALL_CHANGED" != "$CHANGED" ]; then
+            echo "PR may only modify files under submissions/"
+            exit 1
+          fi
+          python tools/verify.py "$CHANGED" --allow-tie

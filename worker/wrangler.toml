@@ -1,0 +1,11 @@
+name = "openbounds"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+GITHUB_REPO = "advancedsuperintelligence/openbounds"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "openbounds-db"
+database_id = "REPLACE_WITH_D1_ID"

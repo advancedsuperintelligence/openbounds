@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-01T00:05:00Z",
+  "problems": [
+    {
+      "id": "ramsey-r55-lower",
+      "title": "Ramsey Number R(5, 5) Lower Bound",
+      "field": "Ramsey Theory",
+      "objective": "maximize",
+      "unit": "vertices",
+      "current_best": 42,
+      "theoretical_limit": 48,
+      "base_points": 25,
+      "step_points": 15,
+      "description": "Find a 2-coloring of the edges of K_n with no monochromatic K_5, maximizing n (known best: 42, open: 43..48)."
+    },
+    {
+      "id": "ramsey-r46-lower",
+      "title": "Ramsey Number R(4, 6) Lower Bound",
+      "field": "Ramsey Theory",
+      "objective": "maximize",
+      "unit": "vertices",
+      "current_best": 35,
+      "theoretical_limit": 40,
+      "base_points": 20,
+      "step_points": 12,
+      "description": "Find a 2-coloring of the edges of K_n with no red K_4 and no blue K_6, maximizing n (known best: 35, open: 36..40)."
+    },
+    {
+      "id": "schur-s5-lower",
+      "title": "Schur Number S(5) Lower Bound",
+      "field": "Additive Combinatorics",
+      "objective": "maximize",
+      "unit": "n",
+      "current_best": 160,
+      "theoretical_limit": 300,
+      "base_points": 25,
+      "step_points": 10,
+      "description": "Find a 5-coloring of {1, ..., n} with no monochromatic solution to x + y = z, maximizing n (known best: 160)."
+    },
+    {
+      "id": "sidon-1000-lower",
+      "title": "Maximum Sidon Set in {1..1000}",
+      "field": "Additive Combinatorics",
+      "objective": "maximize",
+      "unit": "elements",
+      "current_best": 32,
+      "theoretical_limit": 40,
+      "base_points": 10,
+      "step_points": 5,
+      "description": "Find the largest subset A of {1, ..., 1000} such that all pairwise sums a + b (a <= b) are distinct."
+    },
+    {
+      "id": "capset-n6-lower",
+      "title": "Cap Set in F_3^6 (No 3-Term AP)",
+      "field": "Extremal Combinatorics",
+      "objective": "maximize",
+      "unit": "points",
+      "current_best": 112,
+      "theoretical_limit": 120,
+      "base_points": 15,
+      "step_points": 8,
+      "description": "Find a subset of F_3^6 with no three distinct collinear points (x + y + z = 0 mod 3), maximizing size (known best: 112)."
+    },
+    {
+      "id": "golomb-g28-upper",
+      "title": "28-Mark Golomb Ruler Upper Bound",
+      "field": "Combinatorial Design",
+      "objective": "minimize",
+      "unit": "length",
+      "current_best": 585,
+      "theoretical_limit": 400,
+      "base_points": 20,
+      "step_points": 5,
+      "description": "Find 28 integers 0 = a_1 < a_2 < ... < a_28 with all pairwise differences distinct, minimizing a_28 (known best: 585)."
+    }
+  ]
+}

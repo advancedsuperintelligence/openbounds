@@ -1,0 +1,9 @@
+{
+  "problem_id": "sidon-1000-lower",
+  "handle": "advancedsuperintelligence",
+  "score": 32,
+  "witness": {
+    "elements": [1, 2, 4, 8, 13, 21, 31, 45, 66, 81, 97, 123, 148, 182, 204, 252, 290, 361, 401, 475, 565, 593, 662, 718, 761, 804, 845, 885, 924, 962, 999]
+  },
+  "note": "Placeholder example format"
+}
