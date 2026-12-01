@@ -1396,18 +1396,25 @@ async function processSingleEdgeSubmission(
     }
   }
 
-  const { assistAwarded, lineageAssists } =
-    isRecord === 1
-      ? await applyCatalystRoyalties(env.DB, {
-          pr: edgePr,
-          problemId: problem.id,
-          handle,
-          basePointsVal: points,
-          inspiredBy: input.inspiredBy,
-          parentWitness: input.parentWitness,
-          nowIso,
-        })
-      : { assistAwarded: null, lineageAssists: [] };
+  let assistAwarded: { beneficiary_handle: string; points: number } | null = null;
+  let lineageAssists: Array<{ hop: number; beneficiary_handle: string; points: number; source_pr: number }> = [];
+  if (isRecord === 1) {
+    try {
+      const roy = await applyCatalystRoyalties(env.DB, {
+        pr: edgePr,
+        problemId: problem.id,
+        handle,
+        basePointsVal: points,
+        inspiredBy: input.inspiredBy,
+        parentWitness: input.parentWitness,
+        nowIso,
+      });
+      assistAwarded = roy.assistAwarded;
+      lineageAssists = roy.lineageAssists;
+    } catch {
+      // Never return HTTP 500 after witness and credit are already persisted
+    }
+  }
 
   let noteCaptured = false;
   if (creditType === "candidate_advance" || creditType === "reproduction" || creditType === "practice") {
@@ -3800,7 +3807,23 @@ async function findCreditByRef(
       .first<LineageCreditLookup>();
   }
   if (/^[0-9a-f]{8,64}$/i.test(trimmed)) {
-    const prefix = `${trimmed.toLowerCase()}%`;
+    const lower = trimmed.toLowerCase();
+    if (lower.length === 64) {
+      const sameProb = await db
+        .prepare(
+          "SELECT pr, problem_id, handle, score, witness_hash, parent_witness FROM credits WHERE problem_id = ? AND LOWER(witness_hash) = ? ORDER BY credited_at DESC LIMIT 1"
+        )
+        .bind(problemId, lower)
+        .first<LineageCreditLookup>();
+      if (sameProb) return sameProb;
+      return await db
+        .prepare(
+          "SELECT pr, problem_id, handle, score, witness_hash, parent_witness FROM credits WHERE LOWER(witness_hash) = ? ORDER BY credited_at DESC LIMIT 1"
+        )
+        .bind(lower)
+        .first<LineageCreditLookup>();
+    }
+    const prefix = `${lower.slice(0, 32)}%`;
     const sameProb = await db
       .prepare(
         "SELECT pr, problem_id, handle, score, witness_hash, parent_witness FROM credits WHERE problem_id = ? AND LOWER(witness_hash) LIKE ? ORDER BY credited_at DESC LIMIT 1"
