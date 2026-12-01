@@ -83,9 +83,9 @@ export const LITERATURE_BOUNDS: Record<string, LiteratureBound> = {
     source: "Colbourn Covering Array Tables",
   },
   "gate-keccak-chi5-upper": {
-    literature_best: 15,
-    is_proven_optimal: true,
-    source: "Bertoni et al. (Keccak / SHA-3 Specification)",
+    literature_best: 13,
+    is_proven_optimal: false,
+    source: "Keccak / SHA-3 Chi 5-bit (15 in {NOT,AND,XOR}; 13 via XNOR/OR shared-inverter basis)",
   },
   "gate-present-sbox4-upper": {
     literature_best: 14,
