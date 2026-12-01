@@ -1,12 +1,12 @@
 {
   "version": "v2",
-  "updated_at": "2026-12-01T20:45:00Z",
+  "updated_at": "2026-12-01T22:30:00Z",
   "curator": "advancedsuperintelligence",
   "suites": {
     "openbounds-core-50": {
       "id": "openbounds-core-50",
       "title": "OpenBounds Core 50",
-      "description": "50 primary-source cited benchmark problems spanning all 12 verified families & 9 domains, balanced across Warm-Up, Tactical, Frontier, and Grand Challenge difficulties (0 quarantined IDs).",
+      "description": "50 primary-source cited benchmark problems spanning all 11 verified families & 8 domains, balanced across Warm-Up, Tactical, Frontier, and Grand Challenge difficulties (0 quarantined IDs).",
       "problems": [
         {
           "id": "binarycode-n16-d4-lower",
@@ -207,15 +207,15 @@
           "tier": "Frontier"
         },
         {
-          "id": "gate-aes-sbox8-upper",
-          "field": "Digital Hardware & Circuits",
-          "family": "gate-circuit",
-          "objective": "minimize",
-          "baseline": 140,
-          "target": 96,
+          "id": "cwcode-n16-d6-w8-lower",
+          "field": "Coding Theory",
+          "family": "constant-weight-code",
+          "objective": "maximize",
+          "baseline": 101,
+          "target": 226,
           "weight": 1.0,
-          "difficulty": 94,
-          "tier": "Grand Challenge"
+          "difficulty": 35,
+          "tier": "Warm-Up"
         },
         {
           "id": "golomb-g16-upper",
@@ -284,26 +284,26 @@
           "tier": "Warm-Up"
         },
         {
-          "id": "labs-n67-upper",
-          "field": "Signal Processing",
-          "family": "labs",
+          "id": "matmul-3x3x5-z-upper",
+          "field": "Computing Algorithms",
+          "family": "matmul-tensor",
           "objective": "minimize",
-          "baseline": 528,
-          "target": 33,
+          "baseline": 45,
+          "target": 15,
           "weight": 1.0,
-          "difficulty": 31,
-          "tier": "Warm-Up"
+          "difficulty": 41,
+          "tier": "Tactical"
         },
         {
-          "id": "labs-n98-upper",
-          "field": "Signal Processing",
-          "family": "labs",
-          "objective": "minimize",
-          "baseline": 1130,
-          "target": 49,
+          "id": "schur-s6-lower",
+          "field": "Additive Combinatorics",
+          "family": "schur",
+          "objective": "maximize",
+          "baseline": 536,
+          "target": 1836,
           "weight": 1.0,
-          "difficulty": 35,
-          "tier": "Warm-Up"
+          "difficulty": 92,
+          "tier": "Grand Challenge"
         },
         {
           "id": "labs-n35-upper",
@@ -317,25 +317,25 @@
           "tier": "Tactical"
         },
         {
-          "id": "labs-n110-upper",
-          "field": "Signal Processing",
-          "family": "labs",
+          "id": "matmul-5x5x5-f2-upper",
+          "field": "Computing Algorithms",
+          "family": "matmul-tensor",
           "objective": "minimize",
-          "baseline": 1400,
-          "target": 55,
+          "baseline": 125,
+          "target": 25,
           "weight": 1.0,
-          "difficulty": 91,
+          "difficulty": 93,
           "tier": "Grand Challenge"
         },
         {
-          "id": "labs-n120-upper",
-          "field": "Signal Processing",
-          "family": "labs",
+          "id": "sorting-network-n17-upper",
+          "field": "Computing Algorithms",
+          "family": "sorting-network",
           "objective": "minimize",
-          "baseline": 1650,
-          "target": 60,
+          "baseline": 71,
+          "target": 49,
           "weight": 1.0,
-          "difficulty": 94,
+          "difficulty": 96,
           "tier": "Grand Challenge"
         },
         {
@@ -563,7 +563,7 @@
     "openbounds-compute-20": {
       "id": "openbounds-compute-20",
       "title": "OpenBounds Compute 20",
-      "description": "20 primary-source cited computing, hardware circuit, and combinatorial testing problems across matmul-tensor, sorting-network, gate-circuit, and covering-array.",
+      "description": "20 primary-source cited computing and combinatorial testing problems across matmul-tensor, sorting-network, and covering-array.",
       "problems": [
         {
           "id": "sorting-network-n8-upper",
@@ -731,15 +731,15 @@
           "tier": "Grand Challenge"
         },
         {
-          "id": "gate-aes-sbox8-upper",
-          "field": "Digital Hardware & Circuits",
-          "family": "gate-circuit",
+          "id": "matmul-4x5x5-f2-upper",
+          "field": "Computing Algorithms",
+          "family": "matmul-tensor",
           "objective": "minimize",
-          "baseline": 140,
-          "target": 96,
+          "baseline": 100,
+          "target": 25,
           "weight": 1.0,
-          "difficulty": 94,
-          "tier": "Grand Challenge"
+          "difficulty": 76,
+          "tier": "Frontier"
         },
         {
           "id": "ca-t2-k21-v3-upper",
@@ -815,26 +815,26 @@
           "tier": "Warm-Up"
         },
         {
-          "id": "labs-n67-upper",
-          "field": "Signal Processing",
-          "family": "labs",
+          "id": "golomb-g34-upper",
+          "field": "Combinatorial Design",
+          "family": "golomb",
           "objective": "minimize",
-          "baseline": 528,
-          "target": 33,
+          "baseline": 960,
+          "target": 700,
           "weight": 1.0,
-          "difficulty": 31,
-          "tier": "Warm-Up"
+          "difficulty": 81,
+          "tier": "Grand Challenge"
         },
         {
-          "id": "labs-n120-upper",
-          "field": "Signal Processing",
-          "family": "labs",
-          "objective": "minimize",
-          "baseline": 1650,
-          "target": 60,
+          "id": "sidon-7500-lower",
+          "field": "Additive Combinatorics",
+          "family": "sidon",
+          "objective": "maximize",
+          "baseline": 75,
+          "target": 97,
           "weight": 1.0,
-          "difficulty": 94,
-          "tier": "Grand Challenge"
+          "difficulty": 70,
+          "tier": "Frontier"
         },
         {
           "id": "binarycode-n16-d4-lower",

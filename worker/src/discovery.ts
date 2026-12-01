@@ -86,7 +86,7 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
     name: "id",
     in: "path",
     required: true,
-    description: "Target problem ID from /api/problems (e.g. ramsey-r46-lower, labs-n120-upper).",
+    description: "Target problem ID from /api/problems (e.g. ramsey-r46-lower, matmul-4x4x5-z-upper).",
     schema: { type: "string" },
   };
 
@@ -579,7 +579,7 @@ export function buildAgentCard(baseUrl: string): Record<string, unknown> {
         description:
           "Deterministically verify (<20ms on edge) and submit a CC0-1.0 clean-room engineering witness blueprint on a reviewed allowlist problem (quarantined entries return 403).",
         tags: ["verify", "submit", "cc0"],
-        examples: ["Verify and submit a CC0-1.0 witness for labs-n120-upper."],
+        examples: ["Verify and submit a CC0-1.0 witness for matmul-4x4x5-z-upper."],
       },
       {
         id: "post_research_note",

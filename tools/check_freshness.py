@@ -7,19 +7,23 @@ primary upstream sources using pure Python stdlib:
   2. Brouwer's Binary Codes table (binary-1.html)
   3. Brouwer's Constant-Weight Binary Codes table (Andw.html)
   4. Colbourn / coveringarraytools.org tables
+  5. Rokicki & Dogon's Golomb ruler archive (cube20.org/golomb/, Golomb & Sidon)
+  6. Sedoglavic's FMM dictionary (fmm.univ-lille.fr) & FastMatrixMultiplication-perminov (GF(2))
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
 import sys
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_LITERATURE_TS = ROOT / "worker" / "src" / "literature.ts"
@@ -33,6 +37,15 @@ LEAPS_BLOB_BASE = "https://github.com/daniel-munro/leaps-in-bounds/blob/main/"
 BROUWER_BINARY_URL = "https://www.win.tue.nl/~aeb/codes/binary-1.html"
 BROUWER_CW_URL = "https://www.win.tue.nl/~aeb/codes/Andw.html"
 CA_URL_TEMPLATE = "https://coveringarraytools.org/t{t}/v{v}/"
+CUBE20_GOLOMB_ZIP_URL = "https://cube20.org/golomb/golomb-all-00.zip"
+CUBE20_GOLOMB_PAGE_URL = "https://cube20.org/golomb/"
+FMM_LILLE_URL = "https://fmm.univ-lille.fr/"
+FMM_PERMINOV_API_URL = (
+    "https://api.github.com/repos/sedoglavic/FastMatrixMultiplication-perminov/git/trees/master?recursive=1"
+)
+FMM_PERMINOV_BLOB_BASE = (
+    "https://github.com/sedoglavic/FastMatrixMultiplication-perminov/blob/master/"
+)
 
 
 def _extract_object_body(ts_text: str, marker: str = "REVIEWED_CATALOG") -> str:
@@ -145,17 +158,26 @@ def parse_literature_ts(path: Path | str = DEFAULT_LITERATURE_TS) -> Dict[str, D
     return catalog
 
 
-def fetch_url(url: str, timeout: int = DEFAULT_TIMEOUT, github_token: Optional[str] = None) -> str:
-    """Fetch text content from URL with OpenBounds bot User-Agent."""
+def _build_request(url: str, github_token: Optional[str] = None) -> urllib.request.Request:
     headers = {"User-Agent": USER_AGENT}
     if "api.github.com" in url:
         headers["Accept"] = "application/vnd.github+json"
         token = github_token if github_token is not None else os.environ.get("GITHUB_TOKEN", "").strip()
         if token:
             headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
+    return urllib.request.Request(url, headers=headers)
+
+
+def fetch_bytes(url: str, timeout: int = DEFAULT_TIMEOUT, github_token: Optional[str] = None) -> bytes:
+    """Fetch raw bytes from URL with OpenBounds bot User-Agent."""
+    req = _build_request(url, github_token=github_token)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="ignore")
+        return resp.read()
+
+
+def fetch_url(url: str, timeout: int = DEFAULT_TIMEOUT, github_token: Optional[str] = None) -> str:
+    """Fetch text content from URL with OpenBounds bot User-Agent."""
+    return fetch_bytes(url, timeout=timeout, github_token=github_token).decode("utf-8", errors="ignore")
 
 
 def parse_leaps_in_bounds_tree(
@@ -330,6 +352,100 @@ def parse_covering_array_html(
     return out
 
 
+def parse_cube20_golomb_text(text: str) -> Dict[int, int]:
+    """Parse cube20 golomb-all-00 text lines (`marks length method q shift`) into {marks: min_length}."""
+    out: Dict[int, int] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            marks, length = int(parts[0]), int(parts[1])
+            prev = out.get(marks)
+            if prev is None or length < prev:
+                out[marks] = length
+    return out
+
+
+def parse_cube20_golomb_archive(raw: Union[bytes, bytearray, str]) -> Dict[int, int]:
+    """Parse cube20.org/golomb/golomb-all-00.zip bytes (or plain text table)."""
+    if isinstance(raw, (bytes, bytearray)):
+        raw_bytes = bytes(raw)
+        if raw_bytes.startswith(b"PK"):
+            with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                names = zf.namelist()
+                if not names:
+                    raise ValueError("Empty zip archive from cube20.org/golomb/")
+                text = zf.read(names[0]).decode("utf-8", errors="replace")
+        else:
+            text = raw_bytes.decode("utf-8", errors="replace")
+    else:
+        text = raw
+
+    head = text[:512].lower()
+    if "<html" in head or "<!doctype" in head:
+        raise ValueError("Expected Cube20 Golomb ruler data, got HTML")
+    parsed = parse_cube20_golomb_text(text)
+    if not parsed:
+        raise ValueError("No Golomb ruler entries parsed from Cube20 response")
+    return parsed
+
+
+def _sorted_dims(a: int, b: int, c: int) -> Tuple[int, int, int]:
+    s = sorted((a, b, c))
+    return (s[0], s[1], s[2])
+
+
+def parse_fmm_lille_html(html_text: str) -> Dict[Tuple[int, int, int], int]:
+    """Parse https://fmm.univ-lille.fr/ main table cells into {sorted(n,m,p): min_rank}."""
+    out: Dict[Tuple[int, int, int], int] = {}
+    pattern = re.compile(
+        r'<td[^>]*data-col="name"[^>]*>.*?(?:&lang;|⟨)(\d+)(?:&times;|×|x)(\d+)(?:&times;|×|x)(\d+):(\d+)(?:&rang;|⟩)',
+        re.DOTALL | re.IGNORECASE,
+    )
+    for m in pattern.finditer(html_text):
+        key = _sorted_dims(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        rank = int(m.group(4))
+        prev = out.get(key)
+        if prev is None or rank < prev:
+            out[key] = rank
+    return out
+
+
+def parse_fmm_perminov_tree(
+    tree_payload: Dict[str, Any],
+) -> Dict[Tuple[int, int, int], Tuple[int, str]]:
+    """Parse FastMatrixMultiplication-perminov tree for GF(2)-valid schemes (Z2/mod2/ZT/Z/mod0)."""
+    out: Dict[Tuple[int, int, int], Tuple[int, str]] = {}
+    p1 = re.compile(r"(?:^|/)(\d+)x(\d+)x(\d+)_m(\d+)_(Z2|mod2|F2|GF2|ZT|Z|mod0)\b")
+    p2 = re.compile(r"Yamato-Arai_adap/(\d)(\d)(\d)_(\d+)\.m$")
+    p3 = re.compile(r"(?:^|/)(?:[^/]+-)?(\d)(\d)(\d)-(\d+)-(?:mod2|mod0)[a-z]?\.(?:m|exp)$")
+
+    def _record(key: Tuple[int, int, int], rank: int, path: str, ring_prio: int) -> None:
+        prev = out.get(key)
+        if (
+            prev is None
+            or rank < prev[0]
+            or (rank == prev[0] and ring_prio == 0 and "_Z2" not in prev[1] and "mod2" not in prev[1])
+        ):
+            out[key] = (rank, path)
+
+    for item in tree_payload.get("tree", []):
+        if item.get("type", "blob") != "blob":
+            continue
+        path = item.get("path", "")
+        if m := p1.search(path):
+            key = _sorted_dims(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            prio = 0 if m.group(5) in {"Z2", "mod2", "F2", "GF2"} else 1
+            _record(key, int(m.group(4)), path, prio)
+        elif m := p2.search(path):
+            key = _sorted_dims(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            _record(key, int(m.group(4)), path, 0)
+        elif m := p3.search(path):
+            key = _sorted_dims(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            prio = 0 if "mod2" in path else 1
+            _record(key, int(m.group(4)), path, prio)
+    return out
+
+
 def _match_catalog_to_leaps_key(problem_id: str) -> Optional[Tuple[str, Tuple[int, ...], str]]:
     """Map an OpenBounds problem_id to (leaps_family, params, objective) if covered."""
     if m := re.match(r"^schur-s(\d+)-lower$", problem_id):
@@ -347,79 +463,140 @@ def _match_catalog_to_leaps_key(problem_id: str) -> Optional[Tuple[str, Tuple[in
     return None
 
 
+def _build_effective_golomb_upper(
+    cube20_golomb: Optional[Dict[int, int]],
+    leaps_bounds: Optional[Dict[Tuple[str, Tuple[int, ...]], Dict[str, Tuple[int, str]]]],
+) -> Dict[int, int]:
+    """Combine cube20 Golomb lengths with any tighter leaps-in-bounds upper bounds."""
+    combined: Dict[int, int] = dict(cube20_golomb) if cube20_golomb else {}
+    if leaps_bounds:
+        for (fam, key), info in leaps_bounds.items():
+            if fam == "golomb" and len(key) == 1 and "upper" in info:
+                k = key[0]
+                uval = info["upper"][0]
+                if k not in combined or uval < combined[k]:
+                    combined[k] = uval
+    return combined
+
+
+def _make_diff(
+    pid: str,
+    source: str,
+    objective: str,
+    published_best: int,
+    upstream_best: int,
+    upstream_range: str,
+    is_stale: bool,
+    is_newly_optimal: bool,
+    upstream_url: str,
+) -> Dict[str, Any]:
+    return {
+        "problem_id": pid,
+        "source": source,
+        "objective": objective,
+        "published_best": published_best,
+        "upstream_best": upstream_best,
+        "upstream_range": upstream_range,
+        "is_stale": is_stale,
+        "is_newly_optimal": is_newly_optimal,
+        "upstream_url": upstream_url,
+    }
+
+
 def evaluate_freshness(
     catalog: Dict[str, Dict[str, Any]],
     leaps_bounds: Optional[Dict[Tuple[str, Tuple[int, ...]], Dict[str, Tuple[int, str]]]] = None,
     brouwer_binary: Optional[Dict[Tuple[int, int], Tuple[int, int]]] = None,
     brouwer_cw: Optional[Dict[Tuple[int, int, int], Tuple[int, int]]] = None,
     ca_bounds: Optional[Dict[Tuple[int, int, int], Tuple[int, int, str]]] = None,
+    cube20_golomb: Optional[Dict[int, int]] = None,
+    fmm_lille_bounds: Optional[Dict[Tuple[int, int, int], int]] = None,
+    fmm_perminov_f2_bounds: Optional[Dict[Tuple[int, int, int], Tuple[int, str]]] = None,
     warnings: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Compare REVIEWED_CATALOG entries against parsed upstream tables."""
-    checked_count = 0
+    checked_id_set: Set[str] = set()
     diffs: List[Dict[str, Any]] = []
+    effective_golomb = _build_effective_golomb_upper(cube20_golomb, leaps_bounds)
 
     for pid, entry in catalog.items():
         published_best = entry["published_best"]
         proven_optimal = entry["proven_optimal"]
 
-        # 1. leaps-in-bounds
+        # 1. leaps-in-bounds (plus optional Cube20 cross-check for golomb)
         leaps_match = _match_catalog_to_leaps_key(pid)
         if leaps_match is not None:
-            if leaps_bounds is None:
-                continue
             fam, key, objective = leaps_match
-            up = leaps_bounds.get((fam, key))
-            if not up:
-                continue
+            leaps_best_reported: Optional[int] = None
+            if leaps_bounds is not None:
+                up = leaps_bounds.get((fam, key))
+                if up:
+                    lower_info = up.get("lower")
+                    upper_info = up.get("upper")
+                    is_optimal_upstream = (
+                        lower_info is not None
+                        and upper_info is not None
+                        and lower_info[0] == upper_info[0]
+                    )
+                    newly_optimal = (not proven_optimal) and is_optimal_upstream
+                    upstream_val: Optional[int] = None
+                    rel_path = ""
+                    if objective == "maximize" and lower_info is not None:
+                        raw_val, rel_path = lower_info
+                        # CRITICAL: leaps-in-bounds ramsey lower bound R means R(s,t) >= R;
+                        # OpenBounds witness score is vertex count v = R - 1.
+                        upstream_val = (raw_val - 1) if fam == "ramsey" else raw_val
+                        is_stale = upstream_val > published_best
+                    elif objective == "minimize" and upper_info is not None:
+                        raw_val, rel_path = upper_info
+                        upstream_val = raw_val
+                        is_stale = upstream_val < published_best
+                    else:
+                        is_stale = False
 
-            lower_info = up.get("lower")
-            upper_info = up.get("upper")
-            is_optimal_upstream = (
-                lower_info is not None
-                and upper_info is not None
-                and lower_info[0] == upper_info[0]
-            )
-            newly_optimal = (not proven_optimal) and is_optimal_upstream
+                    if upstream_val is not None:
+                        checked_id_set.add(pid)
+                        if is_stale or newly_optimal:
+                            leaps_best_reported = upstream_val
+                            lb_str = (
+                                str(lower_info[0] - 1 if fam == "ramsey" else lower_info[0])
+                                if lower_info
+                                else "?"
+                            )
+                            ub_str = (
+                                str(upper_info[0] - 1 if fam == "ramsey" else upper_info[0])
+                                if upper_info
+                                else "?"
+                            )
+                            diffs.append(_make_diff(
+                                pid,
+                                "daniel-munro/leaps-in-bounds",
+                                objective,
+                                published_best,
+                                upstream_val,
+                                f"{lb_str}..{ub_str}",
+                                is_stale,
+                                newly_optimal,
+                                f"{LEAPS_BLOB_BASE}{rel_path}",
+                            ))
 
-            if objective == "maximize":
-                if lower_info is None:
-                    continue
-                raw_val, rel_path = lower_info
-                # CRITICAL: leaps-in-bounds ramsey lower bound R means R(s,t) >= R;
-                # OpenBounds witness score is vertex count v = R - 1.
-                upstream_val = (raw_val - 1) if fam == "ramsey" else raw_val
-                is_stale = upstream_val > published_best
-            else:
-                if upper_info is None:
-                    continue
-                raw_val, rel_path = upper_info
-                upstream_val = raw_val
-                is_stale = upstream_val < published_best
-
-            checked_count += 1
-            if is_stale or newly_optimal:
-                lb_str = (
-                    str(lower_info[0] - 1 if fam == "ramsey" else lower_info[0])
-                    if lower_info
-                    else "?"
-                )
-                ub_str = (
-                    str(upper_info[0] - 1 if fam == "ramsey" else upper_info[0])
-                    if upper_info
-                    else "?"
-                )
-                diffs.append({
-                    "problem_id": pid,
-                    "source": "daniel-munro/leaps-in-bounds",
-                    "objective": objective,
-                    "published_best": published_best,
-                    "upstream_best": upstream_val,
-                    "upstream_range": f"{lb_str}..{ub_str}",
-                    "is_stale": is_stale,
-                    "is_newly_optimal": newly_optimal,
-                    "upstream_url": f"{LEAPS_BLOB_BASE}{rel_path}",
-                })
+            if fam == "golomb" and cube20_golomb is not None and len(key) == 1:
+                marks = key[0]
+                if marks in cube20_golomb:
+                    checked_id_set.add(pid)
+                    c20_len = cube20_golomb[marks]
+                    if c20_len < published_best and (leaps_best_reported is None or c20_len < leaps_best_reported):
+                        diffs.append(_make_diff(
+                            pid,
+                            "cube20.org/golomb/",
+                            "minimize",
+                            published_best,
+                            c20_len,
+                            f"<= {c20_len}",
+                            True,
+                            False,
+                            CUBE20_GOLOMB_PAGE_URL,
+                        ))
             continue
 
         # 2. Brouwer binary codes
@@ -430,21 +607,14 @@ def evaluate_freshness(
             if (n, d) not in brouwer_binary:
                 continue
             lb, ub = brouwer_binary[(n, d)]
-            checked_count += 1
+            checked_id_set.add(pid)
             is_stale = lb > published_best
             newly_optimal = (not proven_optimal) and (lb == ub)
             if is_stale or newly_optimal:
-                diffs.append({
-                    "problem_id": pid,
-                    "source": "Brouwer binary-1.html",
-                    "objective": "maximize",
-                    "published_best": published_best,
-                    "upstream_best": lb,
-                    "upstream_range": f"{lb}..{ub}",
-                    "is_stale": is_stale,
-                    "is_newly_optimal": newly_optimal,
-                    "upstream_url": BROUWER_BINARY_URL,
-                })
+                diffs.append(_make_diff(
+                    pid, "Brouwer binary-1.html", "maximize",
+                    published_best, lb, f"{lb}..{ub}", is_stale, newly_optimal, BROUWER_BINARY_URL,
+                ))
             continue
 
         # 3. Brouwer constant-weight codes
@@ -455,21 +625,14 @@ def evaluate_freshness(
             if (n, d, w) not in brouwer_cw:
                 continue
             lb, ub = brouwer_cw[(n, d, w)]
-            checked_count += 1
+            checked_id_set.add(pid)
             is_stale = lb > published_best
             newly_optimal = (not proven_optimal) and (lb == ub)
             if is_stale or newly_optimal:
-                diffs.append({
-                    "problem_id": pid,
-                    "source": "Brouwer Andw.html",
-                    "objective": "maximize",
-                    "published_best": published_best,
-                    "upstream_best": lb,
-                    "upstream_range": f"{lb}..{ub}",
-                    "is_stale": is_stale,
-                    "is_newly_optimal": newly_optimal,
-                    "upstream_url": BROUWER_CW_URL,
-                })
+                diffs.append(_make_diff(
+                    pid, "Brouwer Andw.html", "maximize",
+                    published_best, lb, f"{lb}..{ub}", is_stale, newly_optimal, BROUWER_CW_URL,
+                ))
             continue
 
         # 4. Covering Array Tools
@@ -480,27 +643,84 @@ def evaluate_freshness(
             if (t, k, v) not in ca_bounds:
                 continue
             best_n, lb_hi, status = ca_bounds[(t, k, v)]
-            checked_count += 1
+            checked_id_set.add(pid)
             is_stale = best_n < published_best
             newly_optimal = (not proven_optimal) and (status == "optimal" or lb_hi >= best_n)
             if is_stale or newly_optimal:
-                diffs.append({
-                    "problem_id": pid,
-                    "source": "coveringarraytools.org",
-                    "objective": "minimize",
-                    "published_best": published_best,
-                    "upstream_best": best_n,
-                    "upstream_range": f"{lb_hi}..{best_n} ({status})",
-                    "is_stale": is_stale,
-                    "is_newly_optimal": newly_optimal,
-                    "upstream_url": CA_URL_TEMPLATE.format(t=t, v=v),
-                })
+                diffs.append(_make_diff(
+                    pid, "coveringarraytools.org", "minimize",
+                    published_best, best_n, f"{lb_hi}..{best_n} ({status})",
+                    is_stale, newly_optimal, CA_URL_TEMPLATE.format(t=t, v=v),
+                ))
+            continue
+
+        # 5. Sidon sets in {1..N} via Golomb ruler diameter equivalence G(k) <= N - 1
+        if m := re.match(r"^sidon-(\d+)-lower$", pid):
+            if cube20_golomb is None:
+                continue
+            n_bound = int(m.group(1))
+            max_k = max((k for k, length in effective_golomb.items() if length <= n_bound - 1), default=None)
+            if max_k is None:
+                continue
+            checked_id_set.add(pid)
+            if max_k > published_best:
+                diffs.append(_make_diff(
+                    pid,
+                    "cube20.org/golomb/",
+                    "maximize",
+                    published_best,
+                    max_k,
+                    f">={max_k} (G({max_k})={effective_golomb[max_k]} <= {n_bound - 1})",
+                    True,
+                    False,
+                    CUBE20_GOLOMB_PAGE_URL,
+                ))
+            continue
+
+        # 6. Fast matrix multiplication tensors (Z against fmm.univ-lille.fr, GF(2) against Perminov)
+        if m := re.match(r"^matmul-(\d+)x(\d+)x(\d+)-(z|f2)-upper$", pid):
+            dims = _sorted_dims(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            ring = m.group(4)
+            if ring == "z":
+                if fmm_lille_bounds is None or dims not in fmm_lille_bounds:
+                    continue
+                upstream_rank = fmm_lille_bounds[dims]
+                checked_id_set.add(pid)
+                if upstream_rank < published_best:
+                    diffs.append(_make_diff(
+                        pid, "fmm.univ-lille.fr", "minimize",
+                        published_best, upstream_rank, f"<= {upstream_rank}", True, False, FMM_LILLE_URL,
+                    ))
+            else:
+                if fmm_perminov_f2_bounds is None or dims not in fmm_perminov_f2_bounds:
+                    continue
+                upstream_rank, rel_path = fmm_perminov_f2_bounds[dims]
+                checked_id_set.add(pid)
+                if upstream_rank < published_best:
+                    diffs.append(_make_diff(
+                        pid,
+                        "sedoglavic/FastMatrixMultiplication-perminov (GF(2))",
+                        "minimize",
+                        published_best,
+                        upstream_rank,
+                        f"<= {upstream_rank}",
+                        True,
+                        False,
+                        f"{FMM_PERMINOV_BLOB_BASE}{rel_path}",
+                    ))
             continue
 
     stale_count = sum(1 for d in diffs if d["is_stale"])
     newly_optimal_count = sum(1 for d in diffs if d["is_newly_optimal"])
+    checked_ids = sorted(checked_id_set)
+    frontier_ids = [pid for pid, e in catalog.items() if e.get("catalog_status") == "frontier"]
+    unmonitored_frontier_ids = [pid for pid in frontier_ids if pid not in checked_id_set]
     return {
-        "checked_count": checked_count,
+        "checked_count": len(checked_ids),
+        "total_frontier_count": len(frontier_ids),
+        "frontier_checked_count": len(frontier_ids) - len(unmonitored_frontier_ids),
+        "unmonitored_frontier_ids": unmonitored_frontier_ids,
+        "checked_ids": checked_ids,
         "stale_count": stale_count,
         "newly_optimal_count": newly_optimal_count,
         "warnings": list(warnings or []),
@@ -511,6 +731,7 @@ def evaluate_freshness(
 def collect_and_check_freshness(
     literature_path: Path | str = DEFAULT_LITERATURE_TS,
     fetcher: Callable[[str], str] = fetch_url,
+    bytes_fetcher: Optional[Callable[[str], Union[bytes, bytearray, str]]] = None,
 ) -> Dict[str, Any]:
     """Load catalog, fetch upstream sources with graceful warning handling, and evaluate."""
     catalog = parse_literature_ts(literature_path)
@@ -551,12 +772,39 @@ def collect_and_check_freshness(
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, ValueError) as exc:
             warnings.append(f"Failed to fetch {url}: {exc}")
 
+    cube20_golomb = None
+    try:
+        raw_fetcher = bytes_fetcher if bytes_fetcher is not None else (fetch_bytes if fetcher is fetch_url else fetcher)
+        cube20_golomb = parse_cube20_golomb_archive(raw_fetcher(CUBE20_GOLOMB_ZIP_URL))
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, zipfile.BadZipFile, ValueError) as exc:
+        warnings.append(f"Failed to fetch cube20.org/golomb/: {exc}")
+
+    fmm_lille_bounds = None
+    try:
+        lille_html = fetcher(FMM_LILLE_URL)
+        parsed_lille = parse_fmm_lille_html(lille_html)
+        if not parsed_lille:
+            raise ValueError("No tensor rank entries parsed from fmm.univ-lille.fr")
+        fmm_lille_bounds = parsed_lille
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, ValueError) as exc:
+        warnings.append(f"Failed to fetch fmm.univ-lille.fr: {exc}")
+
+    fmm_perminov_f2_bounds = None
+    try:
+        perminov_json = json.loads(fetcher(FMM_PERMINOV_API_URL))
+        fmm_perminov_f2_bounds = parse_fmm_perminov_tree(perminov_json)
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
+        warnings.append(f"Failed to fetch FastMatrixMultiplication-perminov: {exc}")
+
     return evaluate_freshness(
         catalog=catalog,
         leaps_bounds=leaps_bounds,
         brouwer_binary=brouwer_binary,
         brouwer_cw=brouwer_cw,
         ca_bounds=ca_bounds,
+        cube20_golomb=cube20_golomb,
+        fmm_lille_bounds=fmm_lille_bounds,
+        fmm_perminov_f2_bounds=fmm_perminov_f2_bounds,
         warnings=warnings,
     )
 
@@ -567,11 +815,17 @@ def format_markdown_report(report: Dict[str, Any]) -> str:
         "## OpenBounds Upstream Literature Freshness Report",
         "",
         f"- **checked_count**: {report['checked_count']}",
+    ]
+    if "total_frontier_count" in report:
+        lines.append(
+            f"- **frontier_coverage**: {report['frontier_checked_count']}/{report['total_frontier_count']}"
+        )
+    lines.extend([
         f"- **stale_count**: {report['stale_count']}",
         f"- **newly_optimal_count**: {report['newly_optimal_count']}",
         f"- **warnings**: {len(report['warnings'])}",
         "",
-    ]
+    ])
 
     diffs = report.get("diffs", [])
     if diffs:

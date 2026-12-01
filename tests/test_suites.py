@@ -123,9 +123,9 @@ class SuitesTests(unittest.TestCase):
         # Core-50 domain & difficulty balance assertions
         core = suites_by_id["openbounds-core-50"]["problems"]
         core_fields = {p["field"] for p in core}
-        self.assertEqual(len(core_fields), 9, f"expected all 9 reviewed domains in core-50, got {sorted(core_fields)}")
+        self.assertEqual(len(core_fields), 8, f"expected all 8 reviewed domains in core-50, got {sorted(core_fields)}")
         core_fams = {p["family"] for p in core}
-        self.assertEqual(len(core_fams), 12, f"expected all 12 reviewed families in core-50, got {sorted(core_fams)}")
+        self.assertEqual(len(core_fams), 11, f"expected all 11 reviewed families in core-50, got {sorted(core_fams)}")
         core_tiers = {}
         for p in core:
             t = p.get("tier")
@@ -136,7 +136,7 @@ class SuitesTests(unittest.TestCase):
 
         # Specialized suite family checks
         compute_fams = {p["family"] for p in suites_by_id["openbounds-compute-20"]["problems"]}
-        self.assertEqual(compute_fams, {"sorting-network", "matmul-tensor", "gate-circuit", "covering-array"})
+        self.assertEqual(compute_fams, {"sorting-network", "matmul-tensor", "covering-array"})
 
         comms_fams = {p["family"] for p in suites_by_id["openbounds-comms-20"]["problems"]}
         self.assertEqual(
@@ -157,7 +157,7 @@ class SuitesTests(unittest.TestCase):
         )
         self.assertIsNotNone(block_match, "Could not locate REVIEWED_CATALOG in worker/src/literature.ts")
         reviewed_ids = set(re.findall(r'^\s+"([a-z0-9-]+)":\s*\{', block_match.group(1), re.MULTILINE))
-        self.assertEqual(len(reviewed_ids), 116, f"Expected 116 reviewed problems, parsed {len(reviewed_ids)}")
+        self.assertEqual(len(reviewed_ids), 98, f"Expected 98 reviewed problems, parsed {len(reviewed_ids)}")
 
         doc = eval_suite.load_suites()
         quarantined: list[tuple[str, str]] = []
@@ -213,9 +213,9 @@ class SuitesTests(unittest.TestCase):
                     f,
                 )
 
-            # 3. Invalid witness: gate-aes-sbox8-upper (empty netlist -> 0.0)
-            with open(os.path.join(tmpdir, "gate-aes-sbox8-upper.json"), "w", encoding="utf-8") as f:
-                json.dump({"gates": []}, f)
+            # 3. Invalid witness: matmul-4x5x5-f2-upper (empty factors -> 0.0)
+            with open(os.path.join(tmpdir, "matmul-4x5x5-f2-upper.json"), "w", encoding="utf-8") as f:
+                json.dump({"factors": []}, f)
 
             json_out = os.path.join(tmpdir, "report.json")
             buf = io.StringIO()
@@ -247,7 +247,7 @@ class SuitesTests(unittest.TestCase):
             self.assertAlmostEqual(report["suite_score"], (25.0 + 62.5) / 20.0, places=9)
             self.assertAlmostEqual(
                 report["domains"]["Computing Algorithms"]["score"],
-                (25.0 + 62.5) / 15.0,
+                (25.0 + 62.5) / 16.0,
                 places=9,
             )
 
@@ -260,9 +260,9 @@ class SuitesTests(unittest.TestCase):
             self.assertEqual(by_id["sorting-network-n8-upper"]["raw_score"], 19)
             self.assertAlmostEqual(by_id["sorting-network-n8-upper"]["normalized_score"], 62.5, places=9)
 
-            self.assertFalse(by_id["gate-aes-sbox8-upper"]["verified"])
-            self.assertEqual(by_id["gate-aes-sbox8-upper"]["status"], "invalid")
-            self.assertEqual(by_id["gate-aes-sbox8-upper"]["normalized_score"], 0.0)
+            self.assertFalse(by_id["matmul-4x5x5-f2-upper"]["verified"])
+            self.assertEqual(by_id["matmul-4x5x5-f2-upper"]["status"], "invalid")
+            self.assertEqual(by_id["matmul-4x5x5-f2-upper"]["normalized_score"], 0.0)
 
             self.assertEqual(by_id["ca-t2-k21-v3-upper"]["status"], "missing")
             self.assertEqual(by_id["ca-t2-k21-v3-upper"]["normalized_score"], 0.0)

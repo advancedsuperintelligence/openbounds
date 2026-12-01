@@ -325,13 +325,13 @@ interface PinnedSuitesManifest {
 
 const PINNED_SUITES_V2: PinnedSuitesManifest = {
   "version": "v2",
-  "updated_at": "2026-12-01T20:45:00Z",
+  "updated_at": "2026-12-01T22:30:00Z",
   "curator": "advancedsuperintelligence",
   "suites": {
     "openbounds-core-50": {
       "id": "openbounds-core-50",
       "title": "OpenBounds Core 50",
-      "description": "50 primary-source cited benchmark problems spanning all 12 verified families & 9 domains, balanced across Warm-Up, Tactical, Frontier, and Grand Challenge difficulties (0 quarantined IDs).",
+      "description": "50 primary-source cited benchmark problems spanning all 11 verified families & 8 domains, balanced across Warm-Up, Tactical, Frontier, and Grand Challenge difficulties (0 quarantined IDs).",
       "problems": [
         {"id": "binarycode-n16-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 95, "target": 2048, "weight": 1.0, "difficulty": 28, "tier": "Warm-Up"},
         {"id": "binarycode-n17-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 158, "target": 3855, "weight": 1.0, "difficulty": 29, "tier": "Warm-Up"},
@@ -351,18 +351,18 @@ const PINNED_SUITES_V2: PinnedSuitesManifest = {
         {"id": "ca-t2-k30-v4-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 42, "target": 16, "weight": 1.0, "difficulty": 56, "tier": "Tactical"},
         {"id": "ca-t3-k25-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 36, "target": 16, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
         {"id": "ca-t4-k25-v2-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 98, "target": 16, "weight": 1.0, "difficulty": 70, "tier": "Frontier"},
-        {"id": "gate-aes-sbox8-upper", "field": "Digital Hardware & Circuits", "family": "gate-circuit", "objective": "minimize", "baseline": 140, "target": 96, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "cwcode-n16-d6-w8-lower", "field": "Coding Theory", "family": "constant-weight-code", "objective": "maximize", "baseline": 101, "target": 226, "weight": 1.0, "difficulty": 35, "tier": "Warm-Up"},
         {"id": "golomb-g16-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 218, "target": 120, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
         {"id": "golomb-g20-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 320, "target": 250, "weight": 1.0, "difficulty": 48, "tier": "Tactical"},
         {"id": "golomb-g28-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 585, "target": 400, "weight": 1.0, "difficulty": 72, "tier": "Frontier"},
         {"id": "golomb-g29-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 670, "target": 430, "weight": 1.0, "difficulty": 74, "tier": "Frontier"},
         {"id": "golomb-g36-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 1100, "target": 780, "weight": 1.0, "difficulty": 83, "tier": "Grand Challenge"},
         {"id": "labs-n51-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 306, "target": 25, "weight": 1.0, "difficulty": 29, "tier": "Warm-Up"},
-        {"id": "labs-n67-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 528, "target": 33, "weight": 1.0, "difficulty": 31, "tier": "Warm-Up"},
-        {"id": "labs-n98-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 1130, "target": 49, "weight": 1.0, "difficulty": 35, "tier": "Warm-Up"},
+        {"id": "matmul-3x3x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 45, "target": 15, "weight": 1.0, "difficulty": 41, "tier": "Tactical"},
+        {"id": "schur-s6-lower", "field": "Additive Combinatorics", "family": "schur", "objective": "maximize", "baseline": 536, "target": 1836, "weight": 1.0, "difficulty": 92, "tier": "Grand Challenge"},
         {"id": "labs-n35-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 140, "target": 17, "weight": 1.0, "difficulty": 45, "tier": "Tactical"},
-        {"id": "labs-n110-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 1400, "target": 55, "weight": 1.0, "difficulty": 91, "tier": "Grand Challenge"},
-        {"id": "labs-n120-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 1650, "target": 60, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "matmul-5x5x5-f2-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 125, "target": 25, "weight": 1.0, "difficulty": 93, "tier": "Grand Challenge"},
+        {"id": "sorting-network-n17-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 71, "target": 49, "weight": 1.0, "difficulty": 96, "tier": "Grand Challenge"},
         {"id": "matmul-2x2x2-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 8, "target": 4, "weight": 1.0, "difficulty": 18, "tier": "Warm-Up"},
         {"id": "matmul-3x3x3-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 27, "target": 9, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
         {"id": "matmul-4x4x4-f2-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 64, "target": 16, "weight": 1.0, "difficulty": 53, "tier": "Tactical"},
@@ -388,7 +388,7 @@ const PINNED_SUITES_V2: PinnedSuitesManifest = {
     "openbounds-compute-20": {
       "id": "openbounds-compute-20",
       "title": "OpenBounds Compute 20",
-      "description": "20 primary-source cited computing, hardware circuit, and combinatorial testing problems across matmul-tensor, sorting-network, gate-circuit, and covering-array.",
+      "description": "20 primary-source cited computing and combinatorial testing problems across matmul-tensor, sorting-network, and covering-array.",
       "problems": [
         {"id": "sorting-network-n8-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 24, "target": 16, "weight": 1.0, "difficulty": 30, "tier": "Warm-Up"},
         {"id": "sorting-network-n12-upper", "field": "Computing Algorithms", "family": "sorting-network", "objective": "minimize", "baseline": 43, "target": 29, "weight": 1.0, "difficulty": 62, "tier": "Frontier"},
@@ -405,7 +405,7 @@ const PINNED_SUITES_V2: PinnedSuitesManifest = {
         {"id": "matmul-4x5x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 100, "target": 25, "weight": 1.0, "difficulty": 76, "tier": "Frontier"},
         {"id": "matmul-5x5x5-f2-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 125, "target": 25, "weight": 1.0, "difficulty": 93, "tier": "Grand Challenge"},
         {"id": "matmul-5x5x5-z-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 125, "target": 25, "weight": 1.0, "difficulty": 93, "tier": "Grand Challenge"},
-        {"id": "gate-aes-sbox8-upper", "field": "Digital Hardware & Circuits", "family": "gate-circuit", "objective": "minimize", "baseline": 140, "target": 96, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "matmul-4x5x5-f2-upper", "field": "Computing Algorithms", "family": "matmul-tensor", "objective": "minimize", "baseline": 100, "target": 25, "weight": 1.0, "difficulty": 76, "tier": "Frontier"},
         {"id": "ca-t2-k21-v3-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 35, "target": 9, "weight": 1.0, "difficulty": 35, "tier": "Warm-Up"},
         {"id": "ca-t3-k25-v2-upper", "field": "Combinatorial Testing", "family": "covering-array", "objective": "minimize", "baseline": 36, "target": 16, "weight": 1.0, "difficulty": 68, "tier": "Frontier"},
         {"id": "ca-t4-k19-v2-upper", "field": "Combinatorial Design", "family": "covering-array", "objective": "minimize", "baseline": 91, "target": 16, "weight": 1.0, "difficulty": 69, "tier": "Frontier"},
@@ -419,8 +419,8 @@ const PINNED_SUITES_V2: PinnedSuitesManifest = {
       "problems": [
         {"id": "labs-n35-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 140, "target": 17, "weight": 1.0, "difficulty": 45, "tier": "Tactical"},
         {"id": "labs-n51-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 306, "target": 25, "weight": 1.0, "difficulty": 29, "tier": "Warm-Up"},
-        {"id": "labs-n67-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 528, "target": 33, "weight": 1.0, "difficulty": 31, "tier": "Warm-Up"},
-        {"id": "labs-n120-upper", "field": "Signal Processing", "family": "labs", "objective": "minimize", "baseline": 1650, "target": 60, "weight": 1.0, "difficulty": 94, "tier": "Grand Challenge"},
+        {"id": "golomb-g34-upper", "field": "Combinatorial Design", "family": "golomb", "objective": "minimize", "baseline": 960, "target": 700, "weight": 1.0, "difficulty": 81, "tier": "Grand Challenge"},
+        {"id": "sidon-7500-lower", "field": "Additive Combinatorics", "family": "sidon", "objective": "maximize", "baseline": 75, "target": 97, "weight": 1.0, "difficulty": 70, "tier": "Frontier"},
         {"id": "binarycode-n16-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 95, "target": 2048, "weight": 1.0, "difficulty": 28, "tier": "Warm-Up"},
         {"id": "binarycode-n17-d4-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 158, "target": 3855, "weight": 1.0, "difficulty": 29, "tier": "Warm-Up"},
         {"id": "binarycode-n20-d6-lower", "field": "Coding Theory", "family": "binary-code", "objective": "maximize", "baseline": 49, "target": 2744, "weight": 1.0, "difficulty": 34, "tier": "Warm-Up"},

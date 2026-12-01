@@ -19,13 +19,13 @@ LITERATURE_TS = ROOT / "worker" / "src" / "literature.ts"
 
 
 class FreshnessTests(unittest.TestCase):
-    def test_parse_literature_ts_reads_all_116_entries(self) -> None:
+    def test_parse_literature_ts_reads_all_98_entries(self) -> None:
         catalog = cf.parse_literature_ts(LITERATURE_TS)
-        self.assertEqual(len(catalog), 116)
+        self.assertEqual(len(catalog), 98)
 
         frontier_count = sum(1 for v in catalog.values() if v["catalog_status"] == "frontier")
         solved_count = sum(1 for v in catalog.values() if v["catalog_status"] == "solved")
-        self.assertEqual(frontier_count, 104)
+        self.assertEqual(frontier_count, 86)
         self.assertEqual(solved_count, 12)
 
         self.assertEqual(catalog["ramsey-r46-lower"]["published_best"], 35)
@@ -35,8 +35,9 @@ class FreshnessTests(unittest.TestCase):
         self.assertEqual(catalog["schur-s5-lower"]["published_best"], 160)
         self.assertTrue(catalog["schur-s5-lower"]["proven_optimal"])
         self.assertEqual(catalog["binarycode-n17-d4-lower"]["published_best"], 3072)
-        self.assertEqual(catalog["cwcode-n21-d6-w7-lower"]["published_best"], 570)
+        self.assertEqual(catalog["cwcode-n21-d6-w7-lower"]["published_best"], 571)
         self.assertEqual(catalog["ca-t3-k21-v2-upper"]["published_best"], 19)
+        self.assertEqual(catalog["matmul-4x5x5-f2-upper"]["published_best"], 73)
 
     def test_leaps_stale_detection_schur_golomb_sorting_capset_and_ramsey_vertex_offset(self) -> None:
         catalog = {
@@ -159,14 +160,140 @@ class FreshnessTests(unittest.TestCase):
         self.assertTrue(diff["is_newly_optimal"])
         self.assertEqual(diff["upstream_best"], 18)
 
+    def test_cube20_golomb_and_sidon_equivalence(self) -> None:
+        import zipfile
+
+        archive_text = "\n".join([
+            "29 623 pp 29 188",
+            "35 987 pp 37 210",
+            "36 1005 ap 37 211",
+        ])
+        zbuf = io.BytesIO()
+        with zipfile.ZipFile(zbuf, "w") as zf:
+            zf.writestr("golomb-all-00", archive_text)
+
+        parsed = cf.parse_cube20_golomb_archive(zbuf.getvalue())
+        self.assertEqual(parsed, {29: 623, 35: 987, 36: 1005})
+
+        catalog = {
+            "golomb-g29-upper": {"problem_id": "golomb-g29-upper", "catalog_status": "frontier", "published_best": 625, "proven_optimal": False},
+            "golomb-g36-upper": {"problem_id": "golomb-g36-upper", "catalog_status": "frontier", "published_best": 1005, "proven_optimal": False},
+            "sidon-1000-lower": {"problem_id": "sidon-1000-lower", "catalog_status": "frontier", "published_best": 34, "proven_optimal": False},
+            "sidon-1010-lower": {"problem_id": "sidon-1010-lower", "catalog_status": "frontier", "published_best": 36, "proven_optimal": False},
+        }
+        report = cf.evaluate_freshness(catalog, cube20_golomb=parsed)
+        self.assertEqual(report["checked_count"], 4)
+        self.assertEqual(report["stale_count"], 2)
+        stale_by_id = {d["problem_id"]: d for d in report["diffs"]}
+        self.assertEqual(stale_by_id["golomb-g29-upper"]["upstream_best"], 623)
+        self.assertEqual(stale_by_id["sidon-1000-lower"]["upstream_best"], 35)
+        self.assertNotIn("sidon-1010-lower", stale_by_id)
+        self.assertNotIn("golomb-g36-upper", stale_by_id)
+
+    def test_fmm_lille_and_perminov_matmul_freshness(self) -> None:
+        lille_html = """
+        <table>
+          <tr data-id="3x4x5"><td data-col="name"><a href="3x4x5.html">&lang;3&times;4&times;5:47&rang;</a></td></tr>
+          <tr data-id="4x4x4"><td data-col="name"><a href="4x4x4.html">&lang;4&times;4&times;4:48&rang;</a></td></tr>
+          <tr data-id="5x5x5"><td data-col="name"><a href="5x5x5.html">&lang;5&times;5&times;5:92&rang;</a></td></tr>
+        </table>
+        """
+        perminov_tree = {
+            "tree": [
+                {"type": "blob", "path": "schemes/known/alpha_tensor/4x4x4_m47_Z2.json"},
+                {"type": "blob", "path": "schemes/known/Yamato-Arai_adap/455_73.m"},
+                {"type": "blob", "path": "schemes/known/alpha_evolve/5x5x5_m93_mod0.json"},
+            ]
+        }
+        lille = cf.parse_fmm_lille_html(lille_html)
+        perminov = cf.parse_fmm_perminov_tree(perminov_tree)
+        self.assertEqual(lille[(3, 4, 5)], 47)
+        self.assertEqual(lille[(4, 4, 4)], 48)
+        self.assertEqual(lille[(5, 5, 5)], 92)
+        self.assertEqual(perminov[(4, 4, 4)][0], 47)
+        self.assertEqual(perminov[(4, 5, 5)][0], 73)
+
+        catalog = {
+            "matmul-3x4x5-z-upper": {"problem_id": "matmul-3x4x5-z-upper", "catalog_status": "frontier", "published_best": 47, "proven_optimal": False},
+            "matmul-5x5x5-z-upper": {"problem_id": "matmul-5x5x5-z-upper", "catalog_status": "frontier", "published_best": 93, "proven_optimal": False},
+            "matmul-4x4x4-f2-upper": {"problem_id": "matmul-4x4x4-f2-upper", "catalog_status": "frontier", "published_best": 47, "proven_optimal": False},
+            "matmul-4x5x5-f2-upper": {"problem_id": "matmul-4x5x5-f2-upper", "catalog_status": "frontier", "published_best": 76, "proven_optimal": False},
+            "matmul-5x5x5-f2-upper": {"problem_id": "matmul-5x5x5-f2-upper", "catalog_status": "frontier", "published_best": 93, "proven_optimal": False},
+        }
+        report = cf.evaluate_freshness(
+            catalog,
+            fmm_lille_bounds=lille,
+            fmm_perminov_f2_bounds=perminov,
+        )
+        self.assertEqual(report["checked_count"], 5)
+        self.assertEqual(report["stale_count"], 2)
+        stale_by_id = {d["problem_id"]: d for d in report["diffs"]}
+        self.assertEqual(stale_by_id["matmul-5x5x5-z-upper"]["upstream_best"], 92)
+        self.assertEqual(stale_by_id["matmul-4x5x5-f2-upper"]["upstream_best"], 73)
+        self.assertNotIn("matmul-4x4x4-f2-upper", stale_by_id)
+
+    def test_100_percent_open_frontier_coverage(self) -> None:
+        import re
+
+        catalog = cf.parse_literature_ts(LITERATURE_TS)
+        frontier_ids = [pid for pid, e in catalog.items() if e["catalog_status"] == "frontier"]
+        self.assertEqual(len(frontier_ids), 86)
+
+        # Build representative upstream fixtures per supported source format ONLY;
+        # any new Open Frontier family outside check_freshness.py's 6 monitors MUST fail here.
+        leaps_tree: list[dict[str, str]] = [
+            {"path": f"certificates/schur/schur-{s}-lower-1.yml"} for s in (6, 7)
+        ] + [
+            {"path": f"certificates/cap-set/cap-set-{n}-lower-1.yml"} for n in (7, 8)
+        ] + [
+            {"path": f"certificates/golomb-ruler/golomb-ruler-{g}-upper-9999.yml"} for g in range(29, 37)
+        ] + [
+            {"path": f"certificates/sorting-network-size/sorting-network-size-{n}-upper-999.yml"} for n in (14, 15, 16, 17)
+        ] + [
+            {"path": f"certificates/ramsey/ramsey-{s}-{t}-lower-1.yml"} for s, t in ((3, 10), (4, 6), (4, 7), (5, 5))
+        ]
+        brouwer_bin = {(int(m.group(1)), int(m.group(2))): (1, 999999)
+                       for pid in catalog if (m := re.match(r"^binarycode-n(\d+)-d(\d+)-lower$", pid))}
+        brouwer_cw = {(int(m.group(1)), int(m.group(2)), int(m.group(3))): (1, 999999)
+                      for pid in catalog if (m := re.match(r"^cwcode-n(\d+)-d(\d+)-w(\d+)-lower$", pid))}
+        ca_bounds = {(int(m.group(1)), int(m.group(2)), int(m.group(3))): (999999, 1, "verified")
+                     for pid in catalog if (m := re.match(r"^ca-t(\d+)-k(\d+)-v(\d+)-upper$", pid))}
+        cube20_golomb = {g: g * g for g in range(5, 110)}
+        fmm_lille = {(a, b, c): 9999 for a, b, c in ((2,2,2),(3,3,3),(3,3,5),(3,4,4),(3,4,5),(3,5,5),(4,4,5),(4,5,5),(5,5,5))}
+        fmm_perminov = {(a, b, c): (9999, "dummy.json") for a, b, c in ((3,4,5),(4,4,4),(4,5,5),(5,5,5))}
+
+        report = cf.evaluate_freshness(
+            catalog=catalog,
+            leaps_bounds=cf.parse_leaps_in_bounds_tree({"tree": leaps_tree}),
+            brouwer_binary=brouwer_bin,
+            brouwer_cw=brouwer_cw,
+            ca_bounds=ca_bounds,
+            cube20_golomb=cube20_golomb,
+            fmm_lille_bounds=fmm_lille,
+            fmm_perminov_f2_bounds=fmm_perminov,
+        )
+        self.assertEqual(
+            report["unmonitored_frontier_ids"],
+            [],
+            f"Unmonitored Open Frontier problems found: {report['unmonitored_frontier_ids']}",
+        )
+        self.assertEqual(report["frontier_checked_count"], report["total_frontier_count"])
+        self.assertEqual(report["frontier_checked_count"], len(frontier_ids))
+
     def test_unreachable_host_produces_warning_without_crashing(self) -> None:
         def flaky_fetcher(url: str) -> str:
-            if "api.github.com" in url:
+            if "leaps-in-bounds" in url:
                 raise urllib.error.URLError("temporary DNS failure")
+            if "FastMatrixMultiplication-perminov" in url:
+                return json.dumps({"tree": []})
+            if "fmm.univ-lille.fr" in url:
+                return '<td data-col="name"><a href="3x4x5.html">&lang;3&times;4&times;5:47&rang;</a></td>'
+            if "cube20.org" in url:
+                return "29 623 pp 29 188\n36 1005 ap 37 211\n"
             if "binary-1.html" in url:
                 return "<table><tr><th>n</th><th>d=4</th></tr><tr><td>17</td><td>3072-3276</td></tr></table>"
             if "Andw.html" in url:
-                return "<p>Bounds on A(n, 6, w)</p><table><tr><th>n\\w</th><th>7</th></tr><tr><td>21</td><td>570-828</td></tr></table>"
+                return "<p>Bounds on A(n, 6, w)</p><table><tr><th>n\\w</th><th>7</th></tr><tr><td>21</td><td>571-828</td></tr></table>"
             return "<table><tr><th>k</th><th>best N</th><th>lb</th><th>gap</th><th>status</th></tr></table>"
 
         report = cf.collect_and_check_freshness(LITERATURE_TS, fetcher=flaky_fetcher)

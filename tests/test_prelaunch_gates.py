@@ -43,7 +43,7 @@ class PrelaunchGatesTests(unittest.TestCase):
         )
         assert isinstance(data, dict)
         self.assertGreaterEqual(len(data["frontierIds"]), 80)
-        self.assertEqual(len(data["frontierIds"]), 104)
+        self.assertEqual(len(data["frontierIds"]), 86)
         self.assertEqual(len(data["solvedIds"]), 12)
         self.assertEqual(data["allCount"], len(data["frontierIds"]) + len(data["solvedIds"]))
         self.assertEqual(set(data["frontierIds"]) & set(data["solvedIds"]), set())
@@ -69,6 +69,10 @@ class PrelaunchGatesTests(unittest.TestCase):
             "datacenter-n16-d3-upper",
             "golomb-g10-upper",
             "labs-n30-upper",
+            "labs-n67-upper",
+            "labs-n108-upper",
+            "labs-n120-upper",
+            "gate-aes-sbox8-upper",
         ]
         res = _run_node_eval(
             f"""
