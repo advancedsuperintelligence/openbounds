@@ -344,8 +344,10 @@ function renderHtml(title: string, activePath: string, bodyHtml: string, extraSc
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 16px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
-  .num { font-size: 1.75rem; font-weight: 700; color: var(--green); margin-top: 4px; }
+  .num { font-size: clamp(1.1rem, 2.2vw, 1.7rem); font-weight: 700; color: var(--green); margin-top: 4px; overflow-wrap: anywhere; }
   .num.accent { color: var(--accent); }
   .num.amber { color: var(--amber); }
   .num.purple { color: var(--purple); }
