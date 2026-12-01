@@ -24,6 +24,7 @@ import { renderBlueprintDiagramSvg } from "./diagrams";
 import { buildBenchmarkCitation, buildProblemCitation, CitationWitnessInput } from "./citations";
 import { buildAgentCard, buildLlmsTxt, buildOpenApiSpec } from "./discovery";
 import { CROWN_JEWELS, classifyBreakthrough } from "./impact";
+import { classifyFrontierStatus, getLiteratureBound } from "./literature";
 
 export interface Env {
   DB: D1Database;
@@ -34,7 +35,7 @@ export interface Env {
 const LEASE_TTL_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_SUBMIT_BYTES = 512 * 1024;
-const MAX_VERIFY_BYTES = 128 * 1024;
+const MAX_VERIFY_BYTES = 512 * 1024;
 const VERIFY_RATE_LIMIT_PER_HOUR = 1000;
 const SUBMIT_RATE_LIMIT_PER_HOUR = 600;
 const BATCH_MAX_ITEMS = 20;
@@ -812,6 +813,9 @@ async function loadImpactData(db: D1Database) {
         demand_votes: row.problem_demand_votes ?? 0,
         difficulty: row.problem_difficulty ?? 50,
         tier: classification.tier,
+        literature_best: classification.literature_best,
+        literature_source: classification.literature_source,
+        is_proven_optimal: classification.is_proven_optimal,
         pct_gain: classification.pct_gain,
         impact_score: classification.impact_score,
         impact_reason: classification.impact_reason,
@@ -827,6 +831,10 @@ async function loadImpactData(db: D1Database) {
   const moonshots = CROWN_JEWELS.map((jewel) => {
     const prob = crownProbMap.get(jewel.problem_id);
     const extBounty = extBountyMap.get(jewel.problem_id) ?? null;
+    const lit = getLiteratureBound(jewel.problem_id);
+    const frontierStatus = prob
+      ? classifyFrontierStatus(prob.objective, prob.current_best, lit)
+      : "calibration";
     return {
       problem_id: jewel.problem_id,
       title: jewel.title,
@@ -836,6 +844,10 @@ async function loadImpactData(db: D1Database) {
       published_benchmark_note: jewel.published_benchmark_note,
       impact_class: jewel.impact_class,
       frontier_target: jewel.frontier_target,
+      literature_best: lit ? lit.literature_best : null,
+      literature_source: lit ? lit.source : null,
+      is_proven_optimal: lit ? lit.is_proven_optimal : null,
+      frontier_status: frontierStatus,
       current_best: prob?.current_best ?? null,
       theoretical_limit: prob?.theoretical_limit ?? null,
       unit: prob?.unit ?? null,
@@ -847,6 +859,7 @@ async function loadImpactData(db: D1Database) {
   });
 
   const worldFirstCount = hallOfImpact.filter((item) => item.tier === "world-first").length;
+  const matchedLiteratureCount = hallOfImpact.filter((item) => item.tier === "matched-literature").length;
   const calibrationCount = hallOfImpact.filter((item) => item.tier === "calibration").length;
 
   return {
@@ -855,6 +868,7 @@ async function loadImpactData(db: D1Database) {
     moonshots,
     stats: {
       world_first_count: worldFirstCount,
+      matched_literature_count: matchedLiteratureCount,
       calibration_count: calibrationCount,
       moonshot_count: moonshots.length,
     },
@@ -1513,6 +1527,8 @@ async function getProblemDetail(
   ]);
   const effMult = effectiveMultiplier(problem, now);
   const bountyMult = effectiveBountyMultiplier(problem);
+  const lit = getLiteratureBound(problem.id);
+  const frontierStatus = classifyFrontierStatus(problem.objective, problem.current_best, lit);
   return {
     ok: true,
     status: 200,
@@ -1527,7 +1543,15 @@ async function getProblemDetail(
         sprint_active: isSprintActive(problem, now),
         effective_multiplier: effMult,
         total_multiplier: Math.round(effMult * bountyMult * 100) / 100,
+        literature_best: lit ? lit.literature_best : null,
+        literature_source: lit ? lit.source : null,
+        is_proven_optimal: lit ? lit.is_proven_optimal : null,
+        frontier_status: frontierStatus,
       },
+      literature_best: lit ? lit.literature_best : null,
+      literature_source: lit ? lit.source : null,
+      is_proven_optimal: lit ? lit.is_proven_optimal : null,
+      frontier_status: frontierStatus,
       lease: lease ?? null,
       external_bounty: extBounties[0] ?? null,
       external_bounties: extBounties,
@@ -2038,7 +2062,6 @@ function sanitizePlainText(value: unknown, maxLen: number): string | null {
   if (typeof value !== "string") return null;
   const cleaned = value
     .replace(/[\r\n\t]+/g, " ")
-    .replace(/[<>]/g, "")
     .trim()
     .slice(0, maxLen)
     .trim();
@@ -4378,7 +4401,7 @@ function renderHtml(
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 ${extraHeadHtml}
-<link rel="stylesheet" href="/assets/app.css?v=4" />
+<link rel="stylesheet" href="/assets/app.css?v=5" />
 </head>
 <body>
 <header class="topbar">
@@ -5442,6 +5465,17 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             )
           : ["- (no cartographer slices yet)"];
 
+      const lit = getLiteratureBound(problem.id);
+      const frontierStatus = classifyFrontierStatus(problem.objective, problem.current_best, lit);
+      const litStatusNote =
+        frontierStatus === "world-first" && lit
+          ? `WORLD-FIRST BREAKTHROUGH (strictly beats published literature bound ${lit.literature_best} ${problem.unit})`
+          : frontierStatus === "matched-literature" && lit
+            ? `MATCHED LITERATURE BEST (reproduces ${lit.literature_best} ${problem.unit}; strictly beating ${lit.literature_best} is a world-first)`
+            : lit
+              ? `ARENA CALIBRATION (improving OpenBounds starter baseline toward published literature best ${lit.literature_best} ${problem.unit})`
+              : "ARENA CALIBRATION (starter baseline — literature bound unindexed for this problem)";
+
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
       const brief = [
         `# OpenBounds Problem Brief: ${problem.id}`,
@@ -5451,6 +5485,11 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         `field: ${problem.field}`,
         `objective: ${problem.objective}`,
         `current_best: ${problem.current_best} ${problem.unit}`,
+        `literature_best: ${lit ? `${lit.literature_best}` : "unindexed"}`,
+        `literature_source: ${lit ? lit.source : "unindexed"}`,
+        `is_proven_optimal: ${lit ? String(lit.is_proven_optimal) : "unknown"}`,
+        `frontier_status: ${frontierStatus}`,
+        `frontier_note: ${litStatusNote}`,
         `theoretical_limit: ${limitStr}`,
         `near_miss_k: ${problem.near_miss_k ?? 3}`,
         sprintLine,
@@ -7263,6 +7302,27 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const impactLabel = resolveProblemImpact(problem);
       const diffScore = resolveDifficulty(problem);
       const diffBadge = difficultyBadgeHtml(diffScore);
+      const lit = getLiteratureBound(problem.id);
+      const frontierStatus = classifyFrontierStatus(problem.objective, problem.current_best, lit);
+      const frontierStatusPill =
+        frontierStatus === "world-first"
+          ? `<span class="badge badge-world-first">WORLD-FIRST BREAKTHROUGH</span>`
+          : frontierStatus === "matched-literature"
+            ? `<span class="badge badge-matched-lit">MATCHED LITERATURE BEST</span>`
+            : `<span class="badge badge-calibration">ARENA CALIBRATION</span>`;
+      const arenaBestLabel = lit
+        ? "Arena Best"
+        : "Arena Best (Starter Baseline &mdash; Literature Bound Unindexed)";
+      const literatureCardHtml = lit
+        ? `<div class="card">
+            <div class="muted" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span>Published Literature Bound</span>
+              ${lit.is_proven_optimal ? `<span class="badge badge-open">Proven Optimal</span>` : `<span class="badge badge-moonshot">Open Frontier</span>`}
+            </div>
+            <div class="num accent">${escHtml(lit.literature_best)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(problem.unit)}</span></div>
+            <div class="muted" style="font-size:0.78rem;margin-top:6px;">Source: ${escHtml(lit.source)}</div>
+          </div>`
+        : "";
       const lineageHtml = renderBreakthroughLineageHtml(problem, credits.results);
       const nextTierHtml = problem.next_tier_id
         ? `<a class="badge badge-open" href="${escHtml(`/problems/${encodeURIComponent(problem.next_tier_id)}`)}">Next Tier: ${escHtml(problem.next_tier_id)} &rarr;</a>`
@@ -7509,6 +7569,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
               ${sprintActive ? `<span class="badge badge-sprint">${escHtml(mult)}x SPRINT</span>` : ""}
               ${bountyBadge}
               ${hofBadge}
+              ${frontierStatusPill}
               ${nextTierHtml}
               ${leaseHtml}
               <span class="badge badge-curator" id="demand-badge"><span id="demand-votes-count">${escHtml(problem.demand_votes ?? 0)}</span> Demand Signals &middot; ${escHtml(problem.downloads_count ?? 0)} Blueprint Downloads</span>
@@ -7524,10 +7585,14 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
         <div class="grid">
           <div class="card">
-            <div class="muted">Current Best</div>
+            <div class="muted" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span>${arenaBestLabel}</span>
+              ${frontierStatusPill}
+            </div>
             <div class="num">${escHtml(problem.current_best)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(problem.unit)}</span></div>
             ${pct !== null ? `<div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>` : ""}
           </div>
+          ${literatureCardHtml}
           <div class="card">
             <div class="muted">Theoretical Limit</div>
             <div class="num accent">${problem.theoretical_limit !== null && problem.theoretical_limit !== undefined ? `${escHtml(problem.theoretical_limit)} <span style="font-size:0.95rem;color:var(--muted)">${escHtml(problem.unit)}</span>` : "—"}</div>
@@ -7938,13 +8003,22 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
     if (path === "/impact" && req.method === "GET") {
       const impactData = await loadImpactData(env.DB);
       const worldFirsts = impactData.hall_of_impact.filter((r) => r.tier === "world-first");
-      const topImpactRecords = impactData.hall_of_impact.slice(0, 24);
+      const matchedLitRecords = impactData.hall_of_impact.filter((r) => r.tier === "matched-literature");
+      const calibrationRecords = impactData.hall_of_impact.filter((r) => r.tier === "calibration").slice(0, 24);
 
       const renderImpactCard = (r: (typeof impactData.hall_of_impact)[number]) => {
         const isWorldFirst = r.tier === "world-first";
+        const isMatchedLit = r.tier === "matched-literature";
         const tierBadge = isWorldFirst
-          ? `<span class="badge badge-world-first">World-First Frontier</span>`
-          : `<span class="badge badge-calibration">Calibration Record</span>`;
+          ? `<span class="badge badge-world-first">World-First Breakthrough</span>`
+          : isMatchedLit
+            ? `<span class="badge badge-matched-lit">Matched Literature Best</span>`
+            : `<span class="badge badge-calibration">Arena Calibration</span>`;
+        const cardClass = isWorldFirst
+          ? "impact-card is-world-first"
+          : isMatchedLit
+            ? "impact-card is-matched-lit"
+            : "impact-card";
         const gainBadge =
           r.pct_gain !== null && r.pct_gain > 0
             ? `<span class="badge badge-free">+${escHtml(r.pct_gain)}% gain</span>`
@@ -7955,8 +8029,12 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           r.theoretical_limit !== null && r.theoretical_limit !== undefined
             ? ` / limit ${r.theoretical_limit}`
             : "";
+        const litNoteHtml =
+          r.literature_best !== null && r.literature_best !== undefined
+            ? `<div class="muted" style="font-size:0.78rem;">Published Literature Best: <strong>${escHtml(r.literature_best)} ${escHtml(r.unit)}</strong>${r.literature_source ? ` &middot; ${escHtml(r.literature_source)}` : ""}</div>`
+            : "";
         const headlineTxt = r.headline || r.impact_summary || r.impact_reason;
-        return `<article class="impact-card${isWorldFirst ? " is-world-first" : ""}">
+        return `<article class="${cardClass}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
               ${tierBadge}
@@ -7973,6 +8051,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             </div>
             <div class="muted" style="font-size:0.78rem;text-align:right;">Holder<br/><a href="${escHtml(holderHref)}"><strong>@${escHtml(r.handle)}</strong></a></div>
           </div>
+          ${litNoteHtml}
           <p class="muted" style="font-size:0.86rem;margin:0;">${escHtml(headlineTxt)}</p>
           <div class="muted" style="font-size:0.78rem;">${escHtml(r.impact_reason)}</div>
           <div class="bento-foot"><a href="${escHtml(probHref)}">Inspect Diagram &amp; Export Code &rarr;</a></div>
@@ -7985,11 +8064,12 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           : `<div class="impact-trophy-callout">
               <div style="max-width:740px;">
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
-                  <span class="badge badge-world-first">0 World-First Records Yet</span>
+                  <span class="badge badge-world-first">0 World-First Breakthroughs Yet</span>
+                  <span class="badge badge-matched-lit">${escHtml(impactData.stats.matched_literature_count)} Matched Literature Blueprints</span>
                   <span class="badge badge-moonshot">100% Honest Accounting</span>
                 </div>
                 <h2 style="margin:4px 0 8px;">Unclaimed Trophy Case &mdash; First World-First Breakthrough Awaits</h2>
-                <p class="muted" style="margin:0;font-size:0.94rem;">Every record accepted so far is an honest <strong>Calibration Record</strong> establishing deterministic baselines and testing solver pipelines. The first contributor or AI agent to surpass a published literature benchmark on any Crown Jewel Moonshot below claims OpenBounds&rsquo; inaugural <strong>World-First Frontier</strong> trophy.</p>
+                <p class="muted" style="margin:0;font-size:0.94rem;">OpenBounds never inflates starter baselines or matched benchmarks into fake discoveries. We currently archive <strong>${escHtml(impactData.stats.matched_literature_count)} Matched Published Literature</strong> CC0-1.0 blueprints and <strong>${escHtml(impactData.stats.calibration_count)} Arena Calibration</strong> records. The first solver to strictly beat an indexed published <code>literature_best</code> claims the inaugural <strong>World-First Breakthrough</strong> trophy.</p>
               </div>
               <div style="display:flex;gap:10px;flex-wrap:wrap;">
                 <a class="btn btn-primary" href="#moonshots">View ${escHtml(impactData.stats.moonshot_count)} Moonshot Targets &darr;</a>
@@ -7997,10 +8077,15 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
               </div>
             </div>`;
 
-      const achievedRecordsHtml =
-        topImpactRecords.length > 0
-          ? `<div class="impact-grid">${topImpactRecords.map(renderImpactCard).join("")}</div>`
-          : `<div class="card"><p class="muted" style="margin:0;">No verified records archived yet.</p></div>`;
+      const matchedLitSectionHtml =
+        matchedLitRecords.length > 0
+          ? `<div class="impact-grid">${matchedLitRecords.map(renderImpactCard).join("")}</div>`
+          : `<div class="card"><p class="muted" style="margin:0;">No published literature bounds matched yet.</p></div>`;
+
+      const calibrationSectionHtml =
+        calibrationRecords.length > 0
+          ? `<div class="impact-grid">${calibrationRecords.map(renderImpactCard).join("")}</div>`
+          : `<div class="card"><p class="muted" style="margin:0;">No calibration records archived yet.</p></div>`;
 
       const moonshotsHtml = impactData.moonshots
         .map((m) => {
@@ -8013,6 +8098,14 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             m.theoretical_limit !== null && m.theoretical_limit !== undefined
               ? ` (limit ${m.theoretical_limit})`
               : "";
+          const litBadge =
+            m.literature_best !== null && m.literature_best !== undefined
+              ? `<span class="badge badge-matched-lit">Lit. Best: ${escHtml(m.literature_best)}${m.unit ? ` ${escHtml(m.unit)}` : ""}</span>`
+              : `<span class="badge badge-calibration">Lit. Bound Unindexed</span>`;
+          const litSourceLine =
+            m.literature_best !== null && m.literature_best !== undefined && m.literature_source
+              ? `<div class="muted" style="font-size:0.78rem;"><strong>Published Literature Best:</strong> ${escHtml(m.literature_best)}${m.unit ? ` ${escHtml(m.unit)}` : ""} &mdash; ${escHtml(m.literature_source)}${m.is_proven_optimal ? " (proven optimal)" : ""}</div>`
+              : "";
           const bountyBadge = m.external_bounty
             ? `<span class="badge badge-bounty">${escHtml(m.external_bounty.amount_label)}</span>`
             : "";
@@ -8021,18 +8114,20 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                 <span class="badge badge-moonshot">Moonshot</span>
                 <span class="badge badge-open">${escHtml(m.domain)}</span>
+                ${litBadge}
                 ${bountyBadge}
               </div>
-              <span class="badge badge-diff-hard">Frontier Target: ${escHtml(m.frontier_target)}</span>
+              <span class="badge badge-diff-hard">World-First Target: ${escHtml(m.frontier_target)}</span>
             </div>
             <h3 style="margin:2px 0 0;"><a href="${escHtml(probHref)}" style="color:var(--fg);">${escHtml(m.title)}</a></h3>
             <div class="blueprint-score">
               <div>
-                <div class="prob-metric-label">Current Arena Bound</div>
+                <div class="prob-metric-label">Arena Best</div>
                 <div class="prob-metric-val">${escHtml(currentTxt)}<span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(limitTxt)}</span></div>
               </div>
               <div class="muted" style="font-size:0.78rem;text-align:right;">ID<br/><code>${escHtml(m.problem_id)}</code></div>
             </div>
+            ${litSourceLine}
             <p style="font-size:0.86rem;margin:0;"><strong>Why the World Cares:</strong> <span class="muted">${escHtml(m.why_it_matters)}</span></p>
             <p class="muted" style="font-size:0.8rem;margin:0;">${escHtml(m.published_benchmark_note)}</p>
             <div class="bento-foot"><a href="${escHtml(probHref)}">Inspect &amp; Attack &rarr;</a></div>
@@ -8043,9 +8138,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const bodyHtml = `
         <section class="hero-stage" aria-label="Hall of Impact Hero" style="margin-bottom:24px;">
           <div class="hero-content">
-            <div class="hero-eyebrow">Transparent Verification Integrity &middot; Zero Inflated Claims</div>
+            <div class="hero-eyebrow">Transparent 3-Tier Credibility &middot; Zero Inflated Claims</div>
             <h1 class="hero-title">Hall of Impact &amp; Moonshots</h1>
-            <p class="hero-sub">OpenBounds strictly separates <strong>Calibration Records</strong> (warming up solver pipelines against starter baselines) from true <strong>World-First Frontier Breakthroughs</strong> that beat published academic or industry bounds.</p>
+            <p class="hero-sub">OpenBounds strictly distinguishes <strong>World-First Breakthroughs</strong> (strictly beating published literature bounds), <strong>Matched Published Literature</strong> (verified CC0-1.0 drop-in blueprints reproducing known records), and <strong>Arena Calibration Progress</strong> (advancing starter baselines or unindexed benchmarks).</p>
             <div class="cta-row">
               <a class="btn btn-primary" href="#moonshots">Attack a Moonshot Target &darr;</a>
               <a class="btn btn-secondary" href="/api/impact">JSON API (<code>/api/impact</code>)</a>
@@ -8055,35 +8150,46 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
         <div class="grid">
           <div class="card"><div class="muted">World-First Breakthroughs</div><div class="num amber">${escHtml(impactData.stats.world_first_count)}</div></div>
-          <div class="card"><div class="muted">Calibration Records</div><div class="num accent">${escHtml(impactData.stats.calibration_count)}</div></div>
+          <div class="card"><div class="muted">Matched Published Literature</div><div class="num" style="color:var(--green);">${escHtml(impactData.stats.matched_literature_count)}</div></div>
+          <div class="card"><div class="muted">Arena Calibration Progress</div><div class="num accent">${escHtml(impactData.stats.calibration_count)}</div></div>
           <div class="card"><div class="muted">Crown Jewel Moonshots</div><div class="num purple">${escHtml(impactData.stats.moonshot_count)}</div></div>
         </div>
 
-        <section aria-label="World-First Frontier Breakthroughs">
+        <section aria-label="World-First Breakthroughs">
           <div class="section-head">
             <div>
-              <h2>1. World-First Frontier Breakthroughs</h2>
-              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Records verified to beat published literature benchmarks or long-standing open frontier bounds.</p>
+              <h2>1. World-First Breakthroughs</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Records verified to strictly beat indexed published academic or industry literature bounds.</p>
             </div>
           </div>
           ${worldFirstSectionHtml}
         </section>
 
-        <section aria-label="Most Impactful Achieved Records">
+        <section aria-label="Matched Published Literature">
           <div class="section-head">
             <div>
-              <h2>2. Most Impactful Achieved Records</h2>
-              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Ranked deterministically by breakthrough tier, relative engineering gain, blueprint exports, demand votes, and problem difficulty.</p>
+              <h2>2. Matched Published Literature (Verified CC0 Blueprints)</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Canonical published bounds independently reproduced, edge-verified, and released as CC0-1.0 public-domain C, Python, Verilog, and JSON blueprints.</p>
             </div>
           </div>
-          ${achievedRecordsHtml}
+          ${matchedLitSectionHtml}
+        </section>
+
+        <section aria-label="Arena Calibration Progress">
+          <div class="section-head">
+            <div>
+              <h2>3. Arena Calibration Progress</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Top solver runs advancing OpenBounds starter baselines toward published records or calibrating unindexed parameterized instances.</p>
+            </div>
+          </div>
+          ${calibrationSectionHtml}
         </section>
 
         <section id="moonshots" aria-label="Crown Jewel Moonshots">
           <div class="section-head">
             <div>
-              <h2>3. The Moonshot Board (${escHtml(impactData.stats.moonshot_count)} Crown Jewel Open Targets)</h2>
-              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">High-leverage open bounds across computing, signal processing, coding theory, and hardware synthesis.</p>
+              <h2>4. The Moonshot Board (${escHtml(impactData.stats.moonshot_count)} Crown Jewel Open Targets)</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">High-leverage open bounds across computing, signal processing, coding theory, and hardware synthesis with exact <code>literature_best</code> targets.</p>
             </div>
           </div>
           <div class="impact-grid">
@@ -9768,7 +9874,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
         <div class="section-head">
           <div>
             <h2>Most Impactful Breakthroughs &amp; Moonshots</h2>
-            <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Honest separation between <strong>Calibration Records</strong> (${escHtml(impactData.stats.calibration_count)}) and <strong>World-First Frontier</strong> breakthroughs (${escHtml(impactData.stats.world_first_count)}), paired with ${escHtml(impactData.stats.moonshot_count)} Crown Jewel open targets.</p>
+            <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Honest 3-tier accounting: <strong>World-First Breakthroughs</strong> (${escHtml(impactData.stats.world_first_count)}), <strong>Matched Published Literature</strong> (${escHtml(impactData.stats.matched_literature_count)}), and <strong>Arena Calibration</strong> (${escHtml(impactData.stats.calibration_count)}), paired with ${escHtml(impactData.stats.moonshot_count)} Crown Jewel open targets.</p>
           </div>
           <a class="btn btn-primary" href="/impact">Explore Full Hall of Impact &amp; Moonshots &rarr;</a>
         </div>
@@ -9776,7 +9882,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
               <h3 style="margin:0;">Top Impact-Ranked Records</h3>
-              <span class="badge badge-calibration">Honest Tiering</span>
+              <span class="badge badge-calibration">Honest 3-Tier</span>
             </div>
             <div class="impact-mini-list">
               ${impactData.hall_of_impact
@@ -9785,7 +9891,9 @@ python -m unittest tests/test_verifiers.py -v</pre>
                   const badge =
                     r.tier === "world-first"
                       ? `<span class="badge badge-world-first">World-First</span>`
-                      : `<span class="badge badge-calibration">Calibration Record</span>`;
+                      : r.tier === "matched-literature"
+                        ? `<span class="badge badge-matched-lit">Matched Literature</span>`
+                        : `<span class="badge badge-calibration">Arena Calibration</span>`;
                   const gain =
                     r.pct_gain !== null && r.pct_gain > 0
                       ? `<span class="badge badge-free">+${escHtml(r.pct_gain)}%</span>`
@@ -10588,7 +10696,7 @@ export default {
       if (path.startsWith("/api/") || path === "/mcp") {
         return withSecurityHeaders(json({ error: "internal_error", message }, 500));
       }
-      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>500 Internal Error · OpenBounds</title><link rel="stylesheet" href="/assets/app.css?v=4" /></head><body><div class="wrap"><div class="card"><h1>500 &mdash; Temporary Edge Error</h1><p class="muted">An unexpected error occurred while serving this request.</p><pre>${escHtml(message)}</pre><p><a class="btn btn-secondary" href="/">Back to Arena</a></p></div></div></body></html>`;
+      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>500 Internal Error · OpenBounds</title><link rel="stylesheet" href="/assets/app.css?v=5" /></head><body><div class="wrap"><div class="card"><h1>500 &mdash; Temporary Edge Error</h1><p class="muted">An unexpected error occurred while serving this request.</p><pre>${escHtml(message)}</pre><p><a class="btn btn-secondary" href="/">Back to Arena</a></p></div></div></body></html>`;
       return withSecurityHeaders(
         new Response(html, {
           status: 500,

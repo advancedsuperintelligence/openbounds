@@ -1,3 +1,5 @@
+import { FrontierStatus, classifyFrontierStatus, getLiteratureBound } from "./literature";
+
 export interface CrownJewel {
   problem_id: string;
   title: string;
@@ -161,7 +163,7 @@ export const CROWN_JEWELS: CrownJewel[] = [
     published_benchmark_note:
       "Standard Dadda/Wallace tree 4x4 multipliers use ~60-75 two-input gates; pushing below 52 gates via non-standard logic factoring is an open synthesis challenge.",
     impact_class: "moonshot",
-    frontier_target: 52,
+    frontier_target: 51,
   },
 ];
 
@@ -169,7 +171,7 @@ export const CROWN_JEWEL_BY_ID = new Map<string, CrownJewel>(
   CROWN_JEWELS.map((c) => [c.problem_id, c])
 );
 
-export type BreakthroughTier = "world-first" | "calibration";
+export type BreakthroughTier = FrontierStatus;
 
 export interface BreakthroughProblemInput {
   id: string;
@@ -217,6 +219,9 @@ export interface BreakthroughExtra {
 
 export interface BreakthroughClassification {
   tier: BreakthroughTier;
+  literature_best: number | null;
+  literature_source: string | null;
+  is_proven_optimal: boolean | null;
   pct_gain: number | null;
   impact_score: number;
   impact_reason: string;
@@ -224,7 +229,8 @@ export interface BreakthroughClassification {
 }
 
 /**
- * Deterministically classify an accepted record into World-First Frontier vs. Calibration,
+ * Deterministically classify an accepted record into 3 honest tiers:
+ * World-First Breakthrough vs. Matched Literature Best vs. Arena Calibration,
  * compute relative percentage gain over the prior baseline, and rank by engineering impact.
  */
 export function classifyBreakthrough(
@@ -246,32 +252,22 @@ export function classifyBreakthrough(
 
   const crown = CROWN_JEWEL_BY_ID.get(problem.id);
   const isCrownJewel = Boolean(crown);
+  const lit = getLiteratureBound(problem.id);
   const difficulty = Number(problem.difficulty ?? 50) || 50;
   const downloads = Math.max(0, Number(problem.downloads_count ?? 0) || 0);
   const demand = Math.max(0, Number(problem.demand_votes ?? 0) || 0);
   const notesCount = Math.max(0, Number(extra.notes_count ?? 0) || 0);
   const slicesCount = Math.max(0, Number(extra.slices_count ?? 0) || 0);
-  const priorRecordsCount = Math.max(0, Number(extra.prior_records_count ?? 0) || 0);
   const resistanceCount = notesCount + slicesCount;
   const hasExternalBounty = Boolean(extra.external_bounty);
   const bountyMult = Math.max(1, Number(problem.bounty_multiplier ?? 1) || 1);
 
-  const beatsCrownThreshold =
-    Boolean(crown) &&
-    credit.is_record === 1 &&
-    Number.isFinite(score) &&
-    (objective === "maximize" ? score >= crown!.frontier_target : score <= crown!.frontier_target);
+  const tier: BreakthroughTier =
+    credit.is_record === 1 && Number.isFinite(score)
+      ? classifyFrontierStatus(objective, score, lit)
+      : "calibration";
 
-  const beatsHighFrontier =
-    credit.is_record === 1 &&
-    difficulty >= 90 &&
-    priorRecordsCount >= 1 &&
-    resistanceCount >= 2 &&
-    (pctGain ?? 0) >= 1;
-
-  const tier: BreakthroughTier = beatsCrownThreshold || beatsHighFrontier ? "world-first" : "calibration";
-
-  const tierWeight = tier === "world-first" ? 500 : 40;
+  const tierWeight = tier === "world-first" ? 500 : tier === "matched-literature" ? 220 : 40;
   const crownBonus = isCrownJewel ? 150 : 0;
   const gainWeight =
     pctGain !== null && pctGain > 0
@@ -285,14 +281,14 @@ export function classifyBreakthrough(
     Math.round((tierWeight + crownBonus + gainWeight + adoptionWeight + bountyWeight + resistanceWeight) * 10) / 10;
 
   const parts: string[] = [];
-  if (tier === "world-first") {
-    parts.push(
-      beatsCrownThreshold
-        ? "World-first frontier breakthrough surpassing published Crown Jewel benchmark"
-        : "World-first frontier record beating an established high-difficulty bound"
-    );
+  if (tier === "world-first" && lit) {
+    parts.push(`World-first breakthrough beating published literature bound (${lit.literature_best}; ${lit.source})`);
+  } else if (tier === "matched-literature" && lit) {
+    parts.push(`Matched published literature best (${lit.literature_best}; ${lit.source}) as verified CC0 blueprint`);
+  } else if (lit) {
+    parts.push(`Arena calibration toward published literature best (${lit.literature_best}; ${lit.source})`);
   } else {
-    parts.push("Calibration baseline record");
+    parts.push("Arena calibration baseline record (literature bound unindexed)");
   }
   if (pctGain !== null && pctGain > 0) {
     parts.push(`+${pctGain}% gain`);
@@ -313,6 +309,9 @@ export function classifyBreakthrough(
 
   return {
     tier,
+    literature_best: lit ? lit.literature_best : null,
+    literature_source: lit ? lit.source : null,
+    is_proven_optimal: lit ? lit.is_proven_optimal : null,
     pct_gain: pctGain,
     impact_score: impactScore,
     impact_reason: parts.join(" · "),

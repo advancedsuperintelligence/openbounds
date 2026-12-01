@@ -386,8 +386,8 @@ function verifyBinaryCodeBase(
     return { ok: false, score: 0, message: `codewords must be a non-empty list of length-${n} binary lists` };
   }
   const m = codewords.length;
-  if (m > 4000) {
-    return { ok: false, score: 0, message: "codewords length cannot exceed 4000" };
+  if (m > 8192) {
+    return { ok: false, score: 0, message: "codewords length cannot exceed 8192" };
   }
 
   const words = Math.ceil(n / 32);

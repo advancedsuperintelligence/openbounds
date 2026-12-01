@@ -1299,6 +1299,12 @@ footer.footer {
   background: linear-gradient(90deg, rgba(245, 158, 11, 0.28), rgba(234, 179, 8, 0.14));
   letter-spacing: 0.03em;
 }
+.badge-matched-lit {
+  color: #a7f3d0;
+  border-color: rgba(16, 185, 129, 0.52);
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.24), rgba(52, 211, 153, 0.12));
+  letter-spacing: 0.02em;
+}
 .badge-calibration {
   color: #7dd3fc;
   border-color: rgba(56, 189, 248, 0.35);
@@ -1347,6 +1353,10 @@ footer.footer {
 .impact-card.is-world-first {
   border-color: rgba(251, 191, 36, 0.5);
   background: linear-gradient(155deg, rgba(245, 158, 11, 0.1) 0%, rgba(11, 17, 32, 0.94) 100%);
+}
+.impact-card.is-matched-lit {
+  border-color: rgba(16, 185, 129, 0.44);
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.08) 0%, rgba(11, 17, 32, 0.94) 100%);
 }
 .moonshot-card {
   background: linear-gradient(155deg, rgba(17, 14, 34, 0.9) 0%, rgba(8, 13, 26, 0.95) 100%);

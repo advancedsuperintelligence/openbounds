@@ -18,8 +18,8 @@ def verify(witness: dict, params: dict) -> tuple[bool, int, str]:
     codewords = witness.get("codewords")
     if not isinstance(codewords, list) or len(codewords) == 0:
         return False, 0, f"codewords must be a non-empty list of length-{n} binary lists"
-    if len(codewords) > 4000:
-        return False, 0, "codewords length cannot exceed 4000"
+    if len(codewords) > 8192:
+        return False, 0, "codewords length cannot exceed 8192"
 
     masks: list[int] = []
     seen: set[int] = set()
