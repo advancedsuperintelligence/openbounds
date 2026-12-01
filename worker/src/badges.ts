@@ -797,6 +797,71 @@ export function renderMedallionSvg(
 </svg>`;
 }
 
+function renderProfileMedallionTile(badge: Badge, gid: string): string {
+  const key = badge.tier ?? "locked";
+  const pal = TIER_PALETTES[key];
+  const progressText = badge.nextThreshold !== null ? `${badge.value}/${badge.nextThreshold}` : `${badge.value}`;
+  const iconStroke = badge.earned ? pal.iconStroke : "#8b949e";
+  const iconAccent = badge.earned ? pal.iconAccent : "#64748b";
+  const nameFill = badge.earned ? "#f8fafc" : "#8b949e";
+  const opacity = badge.earned ? "1" : "0.78";
+  const specColor =
+    key === "obsidian"
+      ? "#67e8f9"
+      : key === "gold"
+        ? "#fef9c3"
+        : key === "silver"
+          ? "#ffffff"
+          : key === "bronze"
+            ? "#ffe4c4"
+            : "#475569";
+  const midAccent =
+    key === "obsidian"
+      ? "#a855f7"
+      : key === "gold"
+        ? "#f59e0b"
+        : key === "silver"
+          ? "#94a3b8"
+          : key === "bronze"
+            ? "#c77434"
+            : "#1e293b";
+  const displayName = badge.name.length > 15 ? `${badge.name.slice(0, 14)}…` : badge.name;
+  const fontDisp = "'Space Grotesk','Inter',system-ui,-apple-system,Segoe UI,sans-serif";
+  const fontMono = "'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
+
+  return `<g opacity="${opacity}">
+    <defs>
+      <radialGradient id="${gid}-aura" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="40%" stop-color="${pal.auraColor}" stop-opacity="0.34"/>
+        <stop offset="100%" stop-color="${pal.auraColor}" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="${gid}-coin" cx="0.32" cy="0.28" r="0.72" fx="0.28" fy="0.24">
+        <stop offset="0%" stop-color="${specColor}"/>
+        <stop offset="28%" stop-color="${pal.gradTop}"/>
+        <stop offset="68%" stop-color="${midAccent}"/>
+        <stop offset="100%" stop-color="${pal.gradBot}"/>
+      </radialGradient>
+      <linearGradient id="${gid}-rim" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${pal.rimTop}"/>
+        <stop offset="50%" stop-color="${pal.border}"/>
+        <stop offset="100%" stop-color="${pal.rimBot}"/>
+      </linearGradient>
+    </defs>
+    <rect x="0.5" y="0.5" width="141" height="45" rx="9" fill="${pal.cardBg}" stroke="${pal.border}" stroke-opacity="0.75" stroke-width="1"/>
+    <circle cx="23" cy="23" r="19" fill="url(#${gid}-aura)"/>
+    <circle cx="23" cy="23" r="15.5" fill="url(#${gid}-coin)" stroke="url(#${gid}-rim)" stroke-width="1.6"/>
+    <circle cx="23" cy="23" r="12.6" fill="none" stroke="${pal.innerRing}" stroke-width="0.85"/>
+    <path d="M13 17.5 A12 12 0 0 1 28 11.5" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="1.1" stroke-linecap="round"/>
+    <g transform="translate(23, 23) scale(0.84) translate(-18, -18)">
+      ${renderIconPath(badge.icon, iconStroke, iconAccent)}
+    </g>
+    <text x="45" y="18.5" font-family="${fontDisp}" font-size="10.2" font-weight="700" fill="${nameFill}">${escHtml(displayName)}</text>
+    <rect x="45" y="24" width="54" height="13" rx="6.5" fill="${pal.pillBg}" stroke="${pal.border}" stroke-width="0.7"/>
+    <text x="72" y="33" text-anchor="middle" font-family="${fontMono}" font-size="7.2" font-weight="700" letter-spacing="0.03em" fill="${pal.pillFg}">${escHtml(pal.label)}</text>
+    <text x="134" y="33.5" text-anchor="end" font-family="${fontMono}" font-size="8.4" font-weight="600" fill="#94a3b8">${escHtml(progressText)}</text>
+  </g>`;
+}
+
 function renderBadgeElements(badge: Badge, gid: string): string {
   const key = badge.tier ?? "locked";
   const pal = TIER_PALETTES[key];
@@ -887,10 +952,10 @@ export function renderProfileCardSvg(profile: ProfileCardData): string {
   const badgeTiles = earned.slice(0, 10).map((b, idx) => {
     const col = idx % 5;
     const row = Math.floor(idx / 5);
-    const x = 32 + col * 148;
-    const y = 266 + row * 44;
+    const x = 32 + col * 149;
+    const y = 264 + row * 52;
     const gid = `ogb-${idx}-${escHtml(b.id)}`;
-    return `<g transform="translate(${x}, ${y}) scale(0.9)">${renderBadgeElements(b, gid)}</g>`;
+    return `<g transform="translate(${x}, ${y})">${renderProfileMedallionTile(b, gid)}</g>`;
   }).join("");
 
   const emptyBadgesMsg =

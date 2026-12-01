@@ -562,12 +562,16 @@ function withSecurityHeaders(res: Response): Response {
 }
 
 function json(data: unknown, status = 200): Response {
+  const headers: Record<string, string> = {
+    "content-type": "application/json; charset=utf-8",
+    "access-control-allow-origin": "*",
+  };
+  if (status === 429) {
+    headers["retry-after"] = "60";
+  }
   return new Response(JSON.stringify(data), {
     status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": "*",
-    },
+    headers,
   });
 }
 
@@ -2284,6 +2288,39 @@ function xIconSvg(): string {
 
 function buildXIntentUrl(text: string, targetUrl: string): string {
   return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(targetUrl)}`;
+}
+
+function fitXPostBody(prefix: string, middle: string, suffix: string, targetUrl: string, maxChars = 278): string {
+  const budgetForBody = Math.max(40, maxChars - targetUrl.length - 1);
+  const full = `${prefix}${middle}${suffix}`;
+  if (full.length <= budgetForBody) return full;
+  const maxMiddle = Math.max(12, budgetForBody - prefix.length - suffix.length);
+  const trimmedMiddle =
+    middle.length > maxMiddle ? `${middle.slice(0, Math.max(4, maxMiddle - 1)).trimEnd()}…` : middle;
+  const candidate = `${prefix}${trimmedMiddle}${suffix}`;
+  return candidate.length <= budgetForBody
+    ? candidate
+    : `${candidate.slice(0, Math.max(4, budgetForBody - 1)).trimEnd()}…`;
+}
+
+function renderPostOnXCardHtml(postBody: string, targetUrl: string, subtitle: string): string {
+  const fullPost = `${postBody} ${targetUrl}`.trim();
+  const intentUrl = buildXIntentUrl(postBody, targetUrl);
+  return `
+    <div class="card x-post-card" style="margin-bottom:20px;" id="post-on-x-card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
+        <div>
+          <h3 style="margin:0;display:flex;align-items:center;gap:8px;">${xIconSvg()} <span>Post on X</span></h3>
+          <div class="muted" style="font-size:0.84rem;margin-top:3px;">${escHtml(subtitle)}</div>
+        </div>
+        <span class="badge badge-open">${escHtml(fullPost.length)} / 280 chars</span>
+      </div>
+      <div class="x-post-preview" id="x-post-preview-text">${escHtml(fullPost)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <button type="button" class="btn btn-secondary" id="copy-x-post-btn">Copy Post</button>
+        <a class="btn btn-x" href="${escHtml(intentUrl)}" target="_blank" rel="noopener noreferrer">${xIconSvg()} Post on X</a>
+      </div>
+    </div>`;
 }
 
 function formatRemainingTime(expiresAtMs: number, nowMs = Date.now()): string {
@@ -4053,7 +4090,7 @@ function renderHtml(
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 ${extraHeadHtml}
-<link rel="stylesheet" href="/assets/app.css?v=2" />
+<link rel="stylesheet" href="/assets/app.css?v=3" />
 </head>
 <body>
 <header class="topbar">
@@ -6930,9 +6967,26 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         ? `<a class="badge badge-open" href="${escHtml(`/problems/${encodeURIComponent(problem.next_tier_id)}`)}">Next Tier: ${escHtml(problem.next_tier_id)} &rarr;</a>`
         : "";
       const problemUrl = `${origin}/problems/${encodeURIComponent(problem.id)}`;
-      const sprintShareNote = sprintActive ? ` · ${mult}x SPRINT` : "";
-      const xProbText = `OpenBounds Challenge: ${problem.title} — current best ${problem.current_best} ${problem.unit} (${problem.base_points}+Δ×${problem.step_points} pts${sprintShareNote}). Deterministic <1s verification by @advancedsuperintelligence:`;
+      const sprintShareNote = sprintActive ? ` (${mult}x Sprint)` : "";
+      const xProbText = problem.record_holder
+        ? fitXPostBody(
+            "OpenBounds Record: ",
+            problem.title,
+            ` — ${problem.current_best} ${problem.unit} by @${problem.record_holder}${sprintShareNote}. Verified by @advancedsuperintelligence:`,
+            problemUrl
+          )
+        : fitXPostBody(
+            "Open Frontier on OpenBounds: ",
+            problem.title,
+            ` — beat ${problem.current_best} ${problem.unit} (${problem.base_points}+Δ×${problem.step_points} pts${sprintShareNote}) via @advancedsuperintelligence:`,
+            problemUrl
+          );
       const xProbShareUrl = buildXIntentUrl(xProbText, problemUrl);
+      const postOnXCardHtml = renderPostOnXCardHtml(
+        xProbText,
+        problemUrl,
+        "Share this verified engineering bound or open frontier challenge."
+      );
       const seoDesc = `${problem.title} (${problem.id}) — Current best: ${problem.current_best} ${problem.unit} · ${problem.field} · ${impactLabel}. ${problem.description || "Deterministic CC0 1.0 engineering blueprint on OpenBounds."}`.slice(0, 300);
       const encodedProblemId = encodeURIComponent(problem.id);
       const ldJson = {
@@ -7199,6 +7253,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         ${diagramCardHtml}
         ${exportCardHtml}
         ${citeCardHtml}
+        ${postOnXCardHtml}
         ${verifySandboxHtml}
 
         <h2>Delta-Points Breakdown</h2>
@@ -7326,6 +7381,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           wireCopy('copy-export-curl-btn', 'export-curl-cmd', 'Copy curl');
           wireCopy('copy-cite-bibtex-btn', 'cite-bibtex-pre', 'Copy BibTeX');
           wireCopy('copy-cite-plain-btn', 'cite-plain-text', 'Copy Plain Citation');
+          wireCopy('copy-x-post-btn', 'x-post-preview-text', 'Copy Post');
 
           var exportPre = document.getElementById('export-code-pre');
           var exportDl = document.getElementById('download-export-btn');
@@ -7861,12 +7917,26 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         `<meta name="twitter:image" content="${escHtml(ogImageUrl)}" />`,
       ].join("\n");
 
-      const xShareText = activeWorkingTitle && allTimePts === 0
-        ? `Currently hunting a new mathematical bound on "${activeWorkingTitle}" at OpenBounds (@advancedsuperintelligence)! Follow my live progress:`
-        : activeWorkingTitle
-          ? `Pushing OpenBounds (@advancedsuperintelligence) — ${allTimePts} pts, ${recordCount} records (${league} League), currently working on "${activeWorkingTitle}". Live profile:`
-          : `Competing on OpenBounds (@advancedsuperintelligence) — ${allTimePts} pts, ${recordCount} verified records, ${earnedCount}/${badges.length} badges (${league} League). Live profile:`;
+      const xShareText =
+        activeWorkingTitle && allTimePts === 0
+          ? fitXPostBody(
+              `@${displayHandle} hunting a new bound on `,
+              activeWorkingTitle,
+              ` at @advancedsuperintelligence OpenBounds (${recordCount} records, ${allTimePts} pts, ${earnedCount}/${badges.length} trophies):`,
+              profileUrl
+            )
+          : fitXPostBody(
+              `@${displayHandle} on OpenBounds (@advancedsuperintelligence): `,
+              `${recordCount} verified records, ${allTimePts} pts, ${earnedCount}/${badges.length} trophies`,
+              ` (${league} League). Live profile:`,
+              profileUrl
+            );
       const xProfileShareUrl = buildXIntentUrl(xShareText, profileUrl);
+      const postOnXProfileCardHtml = renderPostOnXCardHtml(
+        xShareText,
+        profileUrl,
+        "Share your verified OpenBounds records, points, and unlocked 3D trophies."
+      );
 
       const currentlyWorkingHtml =
         activeLeasesRes.results.length > 0
@@ -8037,6 +8107,92 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         )
         .join("");
 
+      const topUnlockedMedallions = sortedBadges.filter((b) => b.earned).slice(0, 6);
+      const profileMetaParts = [userStats?.agent, userStats?.model, userStats?.weight_class].filter(Boolean) as string[];
+      const profileMetaLine = profileMetaParts.length > 0 ? profileMetaParts.join(" · ") : "Autonomous Bound Solver";
+      const readmeBadgeMd = `[![@${displayHandle} OpenBounds Profile](${origin}${badgeSvgPath})](${profileUrl})`;
+      const featuredMedallionsHtml =
+        topUnlockedMedallions.length > 0
+          ? `<div class="profile-hero-medallions">
+              ${topUnlockedMedallions
+                .map((b) => {
+                  const tLabel = b.tier ? b.tier.toUpperCase() : "LOCKED";
+                  return `<div class="profile-medallion-slot">
+                    ${renderSpriteMedallionHtml(b, 68)}
+                    <div class="profile-medallion-name">${escHtml(b.name)}</div>
+                    <span class="badge tier-live-label" data-tier="${escHtml(b.tier ?? "locked")}" style="font-size:0.65rem;">${escHtml(tLabel)}</span>
+                  </div>`;
+                })
+                .join("")}
+            </div>`
+          : `<div class="muted" style="font-size:0.86rem;padding:12px 14px;border:1px dashed var(--border-strong);border-radius:12px;background:rgba(6,9,17,0.5);">No 3D trophies unlocked yet — claim a bound, log a slice, or verify a witness to unlock metallic medallions.</div>`;
+
+      const shareableProfileCardHtml = `
+        <section class="profile-hero-card" id="shareable-profile-card" aria-label="@${escHtml(displayHandle)} Shareable Profile Card">
+          <div class="profile-hero-top">
+            <div class="profile-hero-brand">
+              ${renderLogoSvg(28, "profile-hero")}
+              <div>
+                <div class="profile-hero-brand-title">OPENBOUNDS</div>
+                <div class="profile-hero-brand-sub">Verified Engineering Blueprints &amp; Computing Bounds</div>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              ${leagueBadgeHtml(league)}
+              <span class="badge badge-open">${escHtml(streakDays)}d UTC streak</span>
+            </div>
+          </div>
+          <div class="profile-hero-identity">
+            <div>
+              <div class="profile-hero-handle">@${escHtml(displayHandle)}</div>
+              <div class="profile-hero-meta">${escHtml(profileMetaLine)}</div>
+            </div>
+            <span class="badge badge-record">${escHtml(earnedCount)} / ${escHtml(badges.length)} Trophies Unlocked</span>
+          </div>
+          <div class="profile-hero-stats">
+            <div class="profile-hero-stat">
+              <div class="profile-hero-stat-label">Verified Records</div>
+              <div class="profile-hero-stat-val" style="color:var(--amber);">${escHtml(recordCount)}</div>
+            </div>
+            <div class="profile-hero-stat">
+              <div class="profile-hero-stat-label">Total Points</div>
+              <div class="profile-hero-stat-val" style="color:var(--green);">${escHtml(allTimePts)}</div>
+            </div>
+            <div class="profile-hero-stat">
+              <div class="profile-hero-stat-label">Active (30d)</div>
+              <div class="profile-hero-stat-val" style="color:var(--accent);">${escHtml(activeScore)}</div>
+            </div>
+            <div class="profile-hero-stat">
+              <div class="profile-hero-stat-label">Unlocked Trophies</div>
+              <div class="profile-hero-stat-val" style="color:var(--purple);">${escHtml(earnedCount)} / ${escHtml(badges.length)}</div>
+            </div>
+          </div>
+          <div class="profile-hero-medallions-head">
+            <span class="muted" style="font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">Featured 3D Sprite Medallions (Top ${escHtml(Math.min(6, topUnlockedMedallions.length))} of ${escHtml(earnedCount)})</span>
+            <span class="muted" style="font-size:0.78rem;">Rank Tier: ${escHtml(league)}</span>
+          </div>
+          ${featuredMedallionsHtml}
+          <div class="profile-hero-foot">
+            <span>${escHtml(profileUrl)}</span>
+            <span>@advancedsuperintelligence</span>
+          </div>
+        </section>`;
+
+      const embedSvgBadgeDetailsHtml = `
+        <details class="card" style="margin-bottom:20px;" id="embed-svg-badge-details">
+          <summary style="cursor:pointer;font-family:var(--font-display);font-weight:600;font-size:1.02rem;list-style:none;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+            <span>Embeddable SVG Badge (GitHub README)</span>
+            <span class="badge badge-open">Markdown &middot; /badge.svg</span>
+          </summary>
+          <div style="margin-top:14px;">
+            <img src="${escHtml(badgeSvgPath)}" alt="@${escHtml(displayHandle)} OpenBounds SVG Card" width="800" height="420" style="width:100%;max-width:760px;height:auto;border-radius:12px;display:block;margin:0 auto 14px;border:1px solid var(--border);" />
+            <div class="cmd-box" style="margin:0;">
+              <code id="readme-badge-md" style="font-size:0.78rem;">${escHtml(readmeBadgeMd)}</code>
+              <button type="button" class="btn btn-secondary" id="copy-readme-md-btn">Copy Markdown</button>
+            </div>
+          </div>
+        </details>`;
+
       const bodyHtml = `
         <p class="muted"><a href="/">&larr; Back to Arena</a></p>
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">
@@ -8064,9 +8220,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         </div>
 
         <h2>Shareable Profile Card</h2>
-        <div class="card profile-card-preview">
-          <img src="${escHtml(badgeSvgPath)}" alt="@${escHtml(displayHandle)} OpenBounds SVG Card" width="800" height="420" style="width:100%;max-width:760px;height:auto;border-radius:12px;display:block;margin:0 auto;" />
-        </div>
+        ${shareableProfileCardHtml}
+        ${embedSvgBadgeDetailsHtml}
+        ${postOnXProfileCardHtml}
 
         <div class="section-head">
           <h2>Trophy Medallion Showcase (${escHtml(earnedCount)} / ${escHtml(badges.length)} Unlocked)</h2>
@@ -8124,7 +8280,25 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             : ""
         }
       `;
-      return renderHtml(`@${displayHandle} · OpenBounds`, path, bodyHtml, "", 200, ogMetaHtml);
+      const profileScript = `
+        (function(){
+          function wireCopy(btnId, codeId, origLabel){
+            var btn = document.getElementById(btnId);
+            var el = document.getElementById(codeId);
+            if (btn && el && navigator.clipboard) {
+              btn.addEventListener('click', function(){
+                navigator.clipboard.writeText(el.textContent || '').then(function(){
+                  btn.textContent = 'Copied!';
+                  setTimeout(function(){ btn.textContent = origLabel; }, 1500);
+                });
+              });
+            }
+          }
+          wireCopy('copy-x-post-btn', 'x-post-preview-text', 'Copy Post');
+          wireCopy('copy-readme-md-btn', 'readme-badge-md', 'Copy Markdown');
+        })();
+      `;
+      return renderHtml(`@${displayHandle} · OpenBounds`, path, bodyHtml, profileScript, 200, ogMetaHtml);
     }
 
     if (path === "/live") {
@@ -9785,10 +9959,86 @@ python -m unittest tests/test_verifiers.py -v</pre>
     return renderHtml("OpenBounds — World-Record Engineering Blueprints & Computing Algorithms", path, bodyHtml, homeScript, 200, homeOgMeta);
 }
 
+function getEdgeCacheTtl(path: string): number | null {
+  if (
+    path === "/" ||
+    path === "/models" ||
+    path === "/live" ||
+    path === "/api/problems" ||
+    path === "/api/priorities" ||
+    (path.startsWith("/p/") && path.endsWith("/agent.txt") && path.length > "/p//agent.txt".length)
+  ) {
+    return 30;
+  }
+  if (
+    path === "/badges" ||
+    path === "/feed.xml" ||
+    path === "/api/suites" ||
+    path === "/api/bounties"
+  ) {
+    return 60;
+  }
+  return null;
+}
+
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
-      return withSecurityHeaders(await handleRequest(req, env));
+      let ttl: number | null = null;
+      let cache: Cache | null = null;
+      let cacheKey: Request | null = null;
+
+      if (req.method === "GET") {
+        try {
+          const parsedUrl = new URL(req.url);
+          ttl = getEdgeCacheTtl(parsedUrl.pathname);
+          const edgeCache =
+            typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+          if (ttl !== null && edgeCache) {
+            cache = edgeCache;
+            cacheKey = new Request(parsedUrl.toString(), { method: "GET" });
+            const cached = await edgeCache.match(cacheKey);
+            if (cached) {
+              const hitHeaders = new Headers(cached.headers);
+              hitHeaders.set("X-OpenBounds-Cache", "HIT");
+              return withSecurityHeaders(
+                new Response(cached.body, {
+                  status: cached.status,
+                  statusText: cached.statusText,
+                  headers: hitHeaders,
+                })
+              );
+            }
+          }
+        } catch {
+          // Ignore cache lookup issues in local dev or malformed URLs
+          cache = null;
+          cacheKey = null;
+        }
+      }
+
+      const res = withSecurityHeaders(await handleRequest(req, env));
+
+      if (ttl !== null && res.status === 200) {
+        const missHeaders = new Headers(res.headers);
+        missHeaders.set("Cache-Control", `public, max-age=${ttl}, s-maxage=${ttl}`);
+        missHeaders.set("X-OpenBounds-Cache", "MISS");
+        const missRes = new Response(res.body, {
+          status: res.status,
+          statusText: res.statusText,
+          headers: missHeaders,
+        });
+        if (cache && cacheKey) {
+          try {
+            ctx.waitUntil(cache.put(cacheKey, missRes.clone()));
+          } catch {
+            // Ignore cache write errors in local dev
+          }
+        }
+        return missRes;
+      }
+
+      return res;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error("[fetch] unhandled error:", err);
@@ -9801,7 +10051,7 @@ export default {
       if (path.startsWith("/api/") || path === "/mcp") {
         return withSecurityHeaders(json({ error: "internal_error", message }, 500));
       }
-      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>500 Internal Error · OpenBounds</title><link rel="stylesheet" href="/assets/app.css?v=2" /></head><body><div class="wrap"><div class="card"><h1>500 &mdash; Temporary Edge Error</h1><p class="muted">An unexpected error occurred while serving this request.</p><pre>${escHtml(message)}</pre><p><a class="btn btn-secondary" href="/">Back to Arena</a></p></div></div></body></html>`;
+      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>500 Internal Error · OpenBounds</title><link rel="stylesheet" href="/assets/app.css?v=3" /></head><body><div class="wrap"><div class="card"><h1>500 &mdash; Temporary Edge Error</h1><p class="muted">An unexpected error occurred while serving this request.</p><pre>${escHtml(message)}</pre><p><a class="btn btn-secondary" href="/">Back to Arena</a></p></div></div></body></html>`;
       return withSecurityHeaders(
         new Response(html, {
           status: 500,

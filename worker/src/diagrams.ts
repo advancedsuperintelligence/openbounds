@@ -158,23 +158,29 @@ function wrapBlueprintSvg(opts: {
     `<path d="M12 18 V12 H18 M${SVG_WIDTH - 18} 12 H${SVG_WIDTH - 12} V18 M12 ${h - 18} V${h - 12} H18 M${SVG_WIDTH - 18} ${h - 12} H${SVG_WIDTH - 12} V${h - 18}" fill="none" stroke="${opts.accent}" stroke-width="1.1" stroke-opacity="0.55"/>`
   );
 
+  const scoreText = `SCORE ${scoreLabel}`;
+  const scoreBoxW = Math.max(92, scoreText.length * 7 + 20);
+  const scoreBoxX = SVG_WIDTH - 20 - scoreBoxW;
+
   // Header telemetry strip
   parts.push(`<circle cx="28" cy="28" r="4" fill="${opts.accent}" filter="url(#${glowId})"/>`);
   parts.push(
     `<text x="40" y="32" fill="${PALETTE.text}" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" letter-spacing="1.2">${escXml(opts.tag)}</text>`
   );
-  const tagWidth = opts.tag.length * 7.6 + 52;
-  const pidX = Math.min(460, Math.round(tagWidth));
+  // Generous clearance (24px+) after bold uppercase 11.5px title with 1.2px letter-spacing
+  const estimatedTagEndX = 40 + opts.tag.length * 9.8 + 6;
+  const pidX = Math.min(
+    Math.max(180, Math.round(estimatedTagEndX + 24)),
+    Math.max(180, scoreBoxX - 110)
+  );
+  const maxPidW = Math.max(84, scoreBoxX - pidX - 14);
+  const pidW = Math.min(260, maxPidW, Math.round(pid.length * 6.8 + 20));
   parts.push(
-    `<rect x="${pidX}" y="18" width="${Math.min(260, pid.length * 7 + 18)}" height="20" rx="5" fill="${PALETTE.panelAlt}" stroke="${PALETTE.borderBright}" stroke-width="0.9"/>`
+    `<rect x="${pidX}" y="18" width="${pidW}" height="20" rx="5" fill="${PALETTE.panelAlt}" stroke="${PALETTE.borderBright}" stroke-width="0.9"/>`
   );
   parts.push(
     `<text x="${pidX + 9}" y="31.5" fill="${PALETTE.textMuted}" font-family="${FONT_MONO}" font-size="10.5">${pid}</text>`
   );
-
-  const scoreText = `SCORE ${scoreLabel}`;
-  const scoreBoxW = Math.max(92, scoreText.length * 7 + 20);
-  const scoreBoxX = SVG_WIDTH - 20 - scoreBoxW;
   parts.push(
     `<rect x="${scoreBoxX}" y="18" width="${scoreBoxW}" height="20" rx="5" fill="${PALETTE.panel}" stroke="${opts.accent}" stroke-opacity="0.45" stroke-width="0.9"/>`
   );

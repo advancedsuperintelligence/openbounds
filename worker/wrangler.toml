@@ -2,6 +2,9 @@ name = "openbounds"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 
+[limits]
+cpu_ms = 50
+
 [assets]
 directory = "./public"
 
