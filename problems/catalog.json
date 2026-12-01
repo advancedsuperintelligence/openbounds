@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-01T01:23:28Z",
+  "updated_at": "2026-12-01T01:24:34Z",
   "problems": [
     {
       "id": "ramsey-r55-lower",
@@ -147,11 +147,15 @@
       "field": "Combinatorial Design",
       "objective": "minimize",
       "unit": "rows",
-      "current_best": 20,
+      "current_best": 15,
       "theoretical_limit": 9,
       "base_points": 12,
       "step_points": 8,
-      "description": "Find an N x 10 array over {0, 1, 2} covering all 9 ordered pairs in every 2 columns, minimizing N (Seed baseline: 20)."
+      "description": "Find an N x 10 array over {0, 1, 2} covering all 9 ordered pairs in every 2 columns, minimizing N (Seed baseline: 20).",
+      "witness_hashes": [
+        "a0d2f6afac756b391ce1b88967c553ac933ff42b512d4aaacd85983688ce6354"
+      ],
+      "record_holder": "advancedsuperintelligence"
     },
     {
       "id": "ca-t3-k12-v2-upper",
