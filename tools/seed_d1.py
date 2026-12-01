@@ -24,11 +24,12 @@ def generate_seed_sql(cat: dict) -> str:
     updated_at = cat["updated_at"]
     lines = []
     for p in cat["problems"]:
+        difficulty = 50 if p.get("difficulty") is None else p.get("difficulty")
         lines.append(
             "INSERT INTO problems "
             "(id, title, field, objective, unit, current_best, base_points, step_points, "
             "record_holder, updated_at, theoretical_limit, description, family, curator, "
-            "near_miss_k, sprint_until, multiplier) "
+            "near_miss_k, sprint_until, multiplier, impact, difficulty) "
             f"VALUES ({sql_str(p['id'])}, {sql_str(p['title'])}, {sql_str(p['field'])}, "
             f"{sql_str(p['objective'])}, {sql_str(p['unit'])}, {sql_int(p['current_best'])}, "
             f"{sql_int(p['base_points'])}, {sql_int(p['step_points'])}, "
@@ -36,7 +37,8 @@ def generate_seed_sql(cat: dict) -> str:
             f"{sql_int(p.get('theoretical_limit'))}, {sql_str(p.get('description'))}, "
             f"{sql_str(p.get('family'))}, {sql_str(p.get('curator'))}, "
             f"{sql_int(p.get('near_miss_k', 3))}, {sql_str(p.get('sprint_until'))}, "
-            f"{sql_int(p.get('multiplier', 1))}) "
+            f"{sql_int(p.get('multiplier', 1))}, {sql_str(p.get('impact'))}, "
+            f"{sql_int(difficulty)}) "
             "ON CONFLICT(id) DO UPDATE SET "
             "title=excluded.title, "
             "field=excluded.field, "
@@ -59,7 +61,9 @@ def generate_seed_sql(cat: dict) -> str:
             "curator=excluded.curator, "
             "near_miss_k=excluded.near_miss_k, "
             "sprint_until=excluded.sprint_until, "
-            "multiplier=excluded.multiplier;"
+            "multiplier=excluded.multiplier, "
+            "impact=excluded.impact, "
+            "difficulty=excluded.difficulty;"
         )
     return "\n".join(lines) + "\n"
 

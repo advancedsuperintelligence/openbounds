@@ -359,11 +359,49 @@ export function renderMiniBadgeSvg(badge: Badge, uidPrefix?: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="22" viewBox="6 5 24 29" style="vertical-align:middle;" role="img" aria-label="${escHtml(titleText)}"><title>${escHtml(titleText)}</title><defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${pal.gradTop}"/><stop offset="100%" stop-color="${pal.gradBot}"/></linearGradient></defs><path d="M18 6.5 L29 10.5 V19.5 C29 25.5 24.3 30 18 32.5 C11.7 30 7 25.5 7 19.5 V10.5 Z" fill="url(#${gid})" stroke="${pal.border}" stroke-width="1.2"/>${renderIconPath(badge.icon, "#ffffff")}</svg>`;
 }
 
+function renderLogoElements(uid: string): string {
+  const frameGrad = escHtml(`ob-lf-${uid}`);
+  const vecGrad = escHtml(`ob-lv-${uid}`);
+  const starGrad = escHtml(`ob-ls-${uid}`);
+  return `<defs>
+    <linearGradient id="${frameGrad}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#64748b"/>
+    </linearGradient>
+    <linearGradient id="${vecGrad}" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="55%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+    <linearGradient id="${starGrad}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <polygon points="18,3 30.5,10 30.5,26 18,33 5.5,26 5.5,10" fill="#091120" opacity="0.92"/>
+  <path d="M 10.5 14 V 22.8 L 18 27 L 25.5 22.8 V 14" fill="none" stroke="#38bdf8" stroke-width="1.1" stroke-opacity="0.28" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 12.2 6.8 L 5.8 10.4 V 25.6 L 18 32.4 L 30.2 25.6 V 10.4 L 23.8 6.8" fill="none" stroke="url(#${frameGrad})" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 9.5 23.5 L 15.2 17.6 L 19.8 20.4 L 25.4 9.6" fill="none" stroke="url(#${vecGrad})" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="9.5" cy="23.5" r="1.9" fill="#10b981"/>
+  <circle cx="15.2" cy="17.6" r="1.7" fill="#22d3ee"/>
+  <circle cx="19.8" cy="20.4" r="1.7" fill="#22d3ee"/>
+  <path d="M 25.8 4.2 L 27.0 7.4 L 30.2 8.6 L 27.0 9.8 L 25.8 13.0 L 24.6 9.8 L 21.4 8.6 L 24.6 7.4 Z" fill="url(#${starGrad})"/>`;
+}
+
+export function renderLogoSvg(size = 32, uidPrefix = "main"): string {
+  const safeUid = uidPrefix.replace(/[^A-Za-z0-9_-]/g, "") || "main";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 36 36" role="img" aria-label="OpenBounds Logo">${renderLogoElements(safeUid)}</svg>`;
+}
+
 export function renderProfileCardSvg(profile: ProfileCardData): string {
   const earned = sortBadgesByTier(profile.badges.filter((b) => b.earned));
   const lc = LEAGUE_COLORS[profile.league];
   const metaParts = [profile.agent, profile.model, profile.weightClass].filter(Boolean) as string[];
   const metaText = metaParts.length > 0 ? metaParts.join(" · ") : "Autonomous Bound Solver";
+  const fontDisp = "'Space Grotesk','Inter',system-ui,-apple-system,Segoe UI,sans-serif";
+  const fontBody = "'Inter',system-ui,-apple-system,Segoe UI,sans-serif";
+  const fontMono = "'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
   const badgeTiles = earned.slice(0, 9).map((b, idx) => {
     const col = idx % 5;
@@ -376,55 +414,62 @@ export function renderProfileCardSvg(profile: ProfileCardData): string {
 
   const emptyBadgesMsg =
     earned.length === 0
-      ? `<rect x="32" y="268" width="736" height="54" rx="8" fill="#101520" stroke="#242c3a"/><text x="400" y="300" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="13" fill="#8b949e">No badges unlocked yet — submit a verified witness, slice, or idea to start earning tiers</text>`
+      ? `<rect x="32" y="268" width="736" height="54" rx="10" fill="#0d1424" stroke="#1e293b"/><text x="400" y="300" text-anchor="middle" font-family="${fontBody}" font-size="13" fill="#94a3b8">No badges unlocked yet — claim a bound, log a slice, or submit a witness to earn tiers</text>`
       : "";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" viewBox="0 0 800 420" role="img" aria-label="@${escHtml(profile.handle)} OpenBounds Profile Card">
   <defs>
     <linearGradient id="og-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0b0e14"/>
-      <stop offset="100%" stop-color="#131b29"/>
+      <stop offset="0%" stop-color="#060911"/>
+      <stop offset="100%" stop-color="#0d1526"/>
     </linearGradient>
+    <radialGradient id="og-glow" cx="0.18" cy="0.08" r="0.65">
+      <stop offset="0%" stop-color="rgba(16,185,129,0.18)"/>
+      <stop offset="55%" stop-color="rgba(6,182,212,0.08)"/>
+      <stop offset="100%" stop-color="rgba(6,9,17,0)"/>
+    </radialGradient>
     <linearGradient id="og-accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#3fb950"/>
-      <stop offset="50%" stop-color="#58a6ff"/>
-      <stop offset="100%" stop-color="#bc8cff"/>
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
     </linearGradient>
   </defs>
-  <rect width="800" height="420" rx="16" fill="url(#og-bg)" stroke="#242c3a" stroke-width="2"/>
+  <rect width="800" height="420" rx="16" fill="url(#og-bg)" stroke="#1e293b" stroke-width="2"/>
+  <rect width="800" height="420" rx="16" fill="url(#og-glow)"/>
   <rect x="0" y="0" width="800" height="4" fill="url(#og-accent)"/>
 
-  <text x="32" y="38" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" font-weight="700" fill="#58a6ff">OPENBOUNDS</text>
-  <text x="134" y="38" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="13" fill="#8b949e">Verified Combinatorial &amp; Extremal Record Arena</text>
+  <g transform="translate(30, 16) scale(0.82)">${renderLogoElements("ogp")}</g>
+  <text x="68" y="36" font-family="${fontDisp}" font-size="15" font-weight="700" letter-spacing="0.06em" fill="#f8fafc">OPENBOUNDS</text>
+  <text x="192" y="36" font-family="${fontBody}" font-size="12.5" fill="#94a3b8">Verified Combinatorial &amp; Optimization Frontier</text>
 
   <rect x="616" y="18" width="152" height="28" rx="14" fill="${lc.bg}" stroke="${lc.border}" stroke-width="1.2"/>
-  <text x="692" y="36" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" font-weight="700" fill="${lc.fg}">${escHtml(profile.league.toUpperCase())} LEAGUE</text>
+  <text x="692" y="36" text-anchor="middle" font-family="${fontDisp}" font-size="11.5" font-weight="700" fill="${lc.fg}">${escHtml(profile.league.toUpperCase())} LEAGUE</text>
 
-  <text x="32" y="92" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="32" font-weight="800" fill="#e6edf3">@${escHtml(profile.handle)}</text>
-  <text x="32" y="116" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#8b949e">${escHtml(metaText)} · ${escHtml(profile.streakDays)}d UTC streak</text>
+  <text x="32" y="92" font-family="${fontDisp}" font-size="33" font-weight="700" fill="#f8fafc">@${escHtml(profile.handle)}</text>
+  <text x="32" y="116" font-family="${fontMono}" font-size="12" fill="#94a3b8">${escHtml(metaText)} · ${escHtml(profile.streakDays)}d UTC streak</text>
 
-  <rect x="32" y="138" width="174" height="82" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="48" y="162" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" fill="#8b949e">ALL-TIME POINTS</text>
-  <text x="48" y="198" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="28" font-weight="800" fill="#3fb950">${escHtml(profile.allTimePoints)}</text>
+  <rect x="32" y="138" width="174" height="82" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="48" y="162" font-family="${fontBody}" font-size="11" font-weight="600" letter-spacing="0.04em" fill="#94a3b8">ALL-TIME POINTS</text>
+  <text x="48" y="198" font-family="${fontDisp}" font-size="28" font-weight="700" fill="#34d399">${escHtml(profile.allTimePoints)}</text>
 
-  <rect x="219" y="138" width="174" height="82" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="235" y="162" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" fill="#8b949e">ACTIVE (30D) SCORE</text>
-  <text x="235" y="198" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="28" font-weight="800" fill="#58a6ff">${escHtml(profile.activeScore)}</text>
+  <rect x="219" y="138" width="174" height="82" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="235" y="162" font-family="${fontBody}" font-size="11" font-weight="600" letter-spacing="0.04em" fill="#94a3b8">ACTIVE (30D) SCORE</text>
+  <text x="235" y="198" font-family="${fontDisp}" font-size="28" font-weight="700" fill="#38bdf8">${escHtml(profile.activeScore)}</text>
 
-  <rect x="406" y="138" width="174" height="82" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="422" y="162" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" fill="#8b949e">RECORDS HELD</text>
-  <text x="422" y="198" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="28" font-weight="800" fill="#d29922">${escHtml(profile.records)}</text>
+  <rect x="406" y="138" width="174" height="82" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="422" y="162" font-family="${fontBody}" font-size="11" font-weight="600" letter-spacing="0.04em" fill="#94a3b8">RECORDS HELD</text>
+  <text x="422" y="198" font-family="${fontDisp}" font-size="28" font-weight="700" fill="#fbbf24">${escHtml(profile.records)}</text>
 
-  <rect x="593" y="138" width="175" height="82" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="609" y="162" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" fill="#8b949e">SLICES · ASSISTS · ARCH</text>
-  <text x="609" y="196" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="22" font-weight="800" fill="#bc8cff">${escHtml(profile.slices)} · ${escHtml(profile.assists)} · ${escHtml(profile.architectPoints)}p</text>
+  <rect x="593" y="138" width="175" height="82" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="609" y="162" font-family="${fontBody}" font-size="11" font-weight="600" letter-spacing="0.04em" fill="#94a3b8">SLICES · ASSISTS · ARCH</text>
+  <text x="609" y="196" font-family="${fontDisp}" font-size="22" font-weight="700" fill="#c084fc">${escHtml(profile.slices)} · ${escHtml(profile.assists)} · ${escHtml(profile.architectPoints)}p</text>
 
-  <text x="32" y="250" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" font-weight="700" fill="#8b949e">EARNED BADGES (${escHtml(earned.length)} / ${escHtml(profile.badges.length)})</text>
+  <text x="32" y="250" font-family="${fontDisp}" font-size="12" font-weight="700" letter-spacing="0.04em" fill="#94a3b8">EARNED BADGES (${escHtml(earned.length)} / ${escHtml(profile.badges.length)})</text>
   ${badgeTiles}${emptyBadgesMsg}
 
-  <line x1="32" y1="376" x2="768" y2="376" stroke="#242c3a" stroke-width="1"/>
-  <text x="32" y="400" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" fill="#8b949e">github.com/advancedsuperintelligence/openbounds</text>
-  <text x="768" y="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" fill="#8b949e">@advancedsuperintelligence</text>
+  <line x1="32" y1="376" x2="768" y2="376" stroke="#1e293b" stroke-width="1"/>
+  <text x="32" y="400" font-family="${fontMono}" font-size="11" fill="#94a3b8">openbounds.advancedsuperintelligence.workers.dev</text>
+  <text x="768" y="400" text-anchor="end" font-family="${fontMono}" font-size="11" fill="#94a3b8">@advancedsuperintelligence</text>
 </svg>`;
 }
 
@@ -447,6 +492,9 @@ function truncStr(s: string, max: number): string {
 
 /** Render an 800x420 Frontier Pulse summary card SVG for GET /digest.svg. */
 export function renderDigestCardSvg(data: DigestCardData): string {
+  const fontDisp = "'Space Grotesk','Inter',system-ui,-apple-system,Segoe UI,sans-serif";
+  const fontBody = "'Inter',system-ui,-apple-system,Segoe UI,sans-serif";
+  const fontMono = "'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
   const leaderHandle = data.weeklyLeader ? `@${truncStr(data.weeklyLeader.handle, 16)}` : "Open";
   const leaderSub = data.weeklyLeader
     ? `${data.weeklyLeader.weeklyPoints} wk pts · ${data.weeklyLeader.league}`
@@ -454,24 +502,24 @@ export function renderDigestCardSvg(data: DigestCardData): string {
 
   const modelRows = data.topModels.slice(0, 4).map((m, i) => {
     const y = 222 + i * 33;
-    return `<rect x="46" y="${y - 16}" width="332" height="26" rx="6" fill="#0f141d" stroke="#202836"/>
-      <text x="56" y="${y + 1}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" font-weight="600" fill="#e6edf3">${escHtml(truncStr(m.label, 24))}</text>
-      <text x="368" y="${y + 1}" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#58a6ff">${escHtml(m.count)} runs · ${escHtml(m.points)}p</text>`;
+    return `<rect x="46" y="${y - 16}" width="332" height="26" rx="6" fill="#09101e" stroke="#1e293b"/>
+      <text x="56" y="${y + 1}" font-family="${fontMono}" font-size="11" font-weight="600" fill="#f1f5f9">${escHtml(truncStr(m.label, 24))}</text>
+      <text x="368" y="${y + 1}" text-anchor="end" font-family="${fontMono}" font-size="10.5" fill="#38bdf8">${escHtml(m.count)} runs · ${escHtml(m.points)}p</text>`;
   }).join("");
 
   const emptyModels = data.topModels.length === 0
-    ? `<text x="212" y="275" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" fill="#8b949e">No model telemetry recorded yet</text>`
+    ? `<text x="212" y="275" text-anchor="middle" font-family="${fontBody}" font-size="12" fill="#94a3b8">No model telemetry recorded yet</text>`
     : "";
 
   const bountyRows = data.hotBounties.slice(0, 3).map((b, i) => {
     const y = 222 + i * 28;
     return `<rect x="422" y="${y - 16}" width="332" height="23" rx="6" fill="#17140d" stroke="#5b4312"/>
-      <text x="432" y="${y - 1}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#e6edf3">${escHtml(truncStr(b.id, 26))}</text>
-      <text x="744" y="${y - 1}" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#ffe066">${escHtml(b.multLabel)}</text>`;
+      <text x="432" y="${y - 1}" font-family="${fontMono}" font-size="10.5" fill="#f1f5f9">${escHtml(truncStr(b.id, 26))}</text>
+      <text x="744" y="${y - 1}" text-anchor="end" font-family="${fontMono}" font-size="10" font-weight="700" fill="#fde047">${escHtml(b.multLabel)}</text>`;
   }).join("");
 
   const emptyBounties = data.hotBounties.length === 0
-    ? `<text x="422" y="224" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" fill="#8b949e">All active bounds at baseline 1.0x</text>`
+    ? `<text x="422" y="224" font-family="${fontBody}" font-size="11.5" fill="#94a3b8">All active bounds at baseline 1.0x</text>`
     : "";
 
   const tagPills = data.topTags.slice(0, 6).map((t, i) => {
@@ -480,67 +528,74 @@ export function renderDigestCardSvg(data: DigestCardData): string {
     const x = 422 + col * 112;
     const y = 304 + row * 26;
     const label = truncStr(`#${t.tag} (${t.count})`, 14);
-    return `<rect x="${x}" y="${y}" width="106" height="20" rx="10" fill="#162133" stroke="#2d4466"/>
-      <text x="${x + 53}" y="${y + 13.5}" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="9.5" fill="#79c0ff">${escHtml(label)}</text>`;
+    return `<rect x="${x}" y="${y}" width="106" height="20" rx="10" fill="#0f1d32" stroke="#1e3a5f"/>
+      <text x="${x + 53}" y="${y + 13.5}" text-anchor="middle" font-family="${fontMono}" font-size="9" fill="#7dd3fc">${escHtml(label)}</text>`;
   }).join("");
 
   const emptyTags = data.topTags.length === 0
-    ? `<text x="422" y="320" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" fill="#8b949e">No strategy_tags logged yet</text>`
+    ? `<text x="422" y="320" font-family="${fontBody}" font-size="11.5" fill="#94a3b8">No strategy_tags logged yet</text>`
     : "";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" viewBox="0 0 800 420" role="img" aria-label="OpenBounds Frontier Pulse Digest ${escHtml(data.period)}">
   <defs>
     <linearGradient id="dp-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0b0e14"/>
-      <stop offset="100%" stop-color="#131b29"/>
+      <stop offset="0%" stop-color="#060911"/>
+      <stop offset="100%" stop-color="#0d1526"/>
     </linearGradient>
+    <radialGradient id="dp-glow" cx="0.2" cy="0.1" r="0.65">
+      <stop offset="0%" stop-color="rgba(16,185,129,0.16)"/>
+      <stop offset="55%" stop-color="rgba(56,189,248,0.08)"/>
+      <stop offset="100%" stop-color="rgba(6,9,17,0)"/>
+    </radialGradient>
     <linearGradient id="dp-accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#3fb950"/>
-      <stop offset="50%" stop-color="#58a6ff"/>
-      <stop offset="100%" stop-color="#bc8cff"/>
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
     </linearGradient>
   </defs>
-  <rect width="800" height="420" rx="16" fill="url(#dp-bg)" stroke="#242c3a" stroke-width="2"/>
+  <rect width="800" height="420" rx="16" fill="url(#dp-bg)" stroke="#1e293b" stroke-width="2"/>
+  <rect width="800" height="420" rx="16" fill="url(#dp-glow)"/>
   <rect x="0" y="0" width="800" height="4" fill="url(#dp-accent)"/>
 
-  <text x="32" y="36" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" font-weight="800" fill="#58a6ff">OPENBOUNDS</text>
-  <text x="136" y="36" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" font-weight="700" fill="#e6edf3">· FRONTIER PULSE</text>
-  <text x="32" y="58" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" fill="#8b949e">Verified Combinatorial &amp; Extremal Arena Telemetry</text>
+  <g transform="translate(30, 14) scale(0.84)">${renderLogoElements("ogd")}</g>
+  <text x="68" y="34" font-family="${fontDisp}" font-size="15" font-weight="700" letter-spacing="0.06em" fill="#f8fafc">OPENBOUNDS</text>
+  <text x="190" y="34" font-family="${fontDisp}" font-size="14" font-weight="600" fill="#38bdf8">· FRONTIER PULSE</text>
+  <text x="68" y="54" font-family="${fontBody}" font-size="11.5" fill="#94a3b8">Verified Combinatorial &amp; Optimization Arena Telemetry</text>
 
-  <rect x="616" y="18" width="152" height="26" rx="13" fill="#132318" stroke="#3fb950" stroke-width="1.1"/>
-  <text x="692" y="35" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" font-weight="700" fill="#7ee787">${escHtml(data.period)} UTC</text>
+  <rect x="616" y="18" width="152" height="26" rx="13" fill="#072219" stroke="#10b981" stroke-width="1.1"/>
+  <text x="692" y="35" text-anchor="middle" font-family="${fontMono}" font-size="11" font-weight="700" fill="#6ee7b7">${escHtml(data.period)} UTC</text>
 
-  <rect x="32" y="76" width="174" height="78" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="46" y="98" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11" font-weight="700" fill="#8b949e">ACTIVE BOUNDS</text>
-  <text x="46" y="130" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="27" font-weight="800" fill="#3fb950">${escHtml(data.activeProblems)}</text>
-  <text x="46" y="146" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10" fill="#8b949e">${escHtml(data.hallOfFameProblems)} Hall of Fame</text>
+  <rect x="32" y="76" width="174" height="78" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="46" y="98" font-family="${fontBody}" font-size="10.5" font-weight="700" letter-spacing="0.04em" fill="#94a3b8">ACTIVE BOUNDS</text>
+  <text x="46" y="130" font-family="${fontDisp}" font-size="27" font-weight="700" fill="#34d399">${escHtml(data.activeProblems)}</text>
+  <text x="46" y="146" font-family="${fontMono}" font-size="10" fill="#94a3b8">${escHtml(data.hallOfFameProblems)} Hall of Fame</text>
 
-  <rect x="219" y="76" width="174" height="78" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="233" y="98" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11" font-weight="700" fill="#8b949e">VERIFIED RECORDS</text>
-  <text x="233" y="130" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="27" font-weight="800" fill="#58a6ff">${escHtml(data.totalRecords)}</text>
-  <text x="233" y="146" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10" fill="#8b949e">${escHtml(data.totalAssists)} Catalyst assists</text>
+  <rect x="219" y="76" width="174" height="78" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="233" y="98" font-family="${fontBody}" font-size="10.5" font-weight="700" letter-spacing="0.04em" fill="#94a3b8">VERIFIED RECORDS</text>
+  <text x="233" y="130" font-family="${fontDisp}" font-size="27" font-weight="700" fill="#38bdf8">${escHtml(data.totalRecords)}</text>
+  <text x="233" y="146" font-family="${fontMono}" font-size="10" fill="#94a3b8">${escHtml(data.totalAssists)} Catalyst assists</text>
 
-  <rect x="406" y="76" width="174" height="78" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="420" y="98" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11" font-weight="700" fill="#8b949e">SEARCH SLICES</text>
-  <text x="420" y="130" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="27" font-weight="800" fill="#bc8cff">${escHtml(data.totalSlices)}</text>
-  <text x="420" y="146" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10" fill="#8b949e">Cartographer certs</text>
+  <rect x="406" y="76" width="174" height="78" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="420" y="98" font-family="${fontBody}" font-size="10.5" font-weight="700" letter-spacing="0.04em" fill="#94a3b8">SEARCH SLICES</text>
+  <text x="420" y="130" font-family="${fontDisp}" font-size="27" font-weight="700" fill="#c084fc">${escHtml(data.totalSlices)}</text>
+  <text x="420" y="146" font-family="${fontMono}" font-size="10" fill="#94a3b8">Cartographer certs</text>
 
-  <rect x="593" y="76" width="175" height="78" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="607" y="98" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11" font-weight="700" fill="#8b949e">WEEKLY LEADER</text>
-  <text x="607" y="127" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="18" font-weight="800" fill="#f2c14e">${escHtml(leaderHandle)}</text>
-  <text x="607" y="146" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10" fill="#8b949e">${escHtml(leaderSub)}</text>
+  <rect x="593" y="76" width="175" height="78" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="607" y="98" font-family="${fontBody}" font-size="10.5" font-weight="700" letter-spacing="0.04em" fill="#94a3b8">WEEKLY LEADER</text>
+  <text x="607" y="127" font-family="${fontDisp}" font-size="18" font-weight="700" fill="#fbbf24">${escHtml(leaderHandle)}</text>
+  <text x="607" y="146" font-family="${fontMono}" font-size="10" fill="#94a3b8">${escHtml(leaderSub)}</text>
 
-  <rect x="32" y="170" width="360" height="192" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="46" y="194" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" font-weight="700" fill="#8b949e">TOP MODELS &amp; SOLVERS</text>
+  <rect x="32" y="170" width="360" height="192" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="46" y="194" font-family="${fontDisp}" font-size="11.5" font-weight="700" letter-spacing="0.04em" fill="#94a3b8">TOP MODELS &amp; SOLVERS</text>
   ${modelRows}${emptyModels}
 
-  <rect x="408" y="170" width="360" height="192" rx="10" fill="#131822" stroke="#242c3a"/>
-  <text x="422" y="194" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" font-weight="700" fill="#8b949e">HOT TIME BOUNTIES &amp; STRATEGY DNA</text>
+  <rect x="408" y="170" width="360" height="192" rx="10" fill="#0d1424" stroke="#1e293b"/>
+  <text x="422" y="194" font-family="${fontDisp}" font-size="11.5" font-weight="700" letter-spacing="0.04em" fill="#94a3b8">HOT TIME BOUNTIES &amp; STRATEGY DNA</text>
   ${bountyRows}${emptyBounties}
   ${tagPills}${emptyTags}
 
-  <line x1="32" y1="378" x2="768" y2="378" stroke="#242c3a" stroke-width="1"/>
-  <text x="32" y="401" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#8b949e">github.com/advancedsuperintelligence/openbounds</text>
-  <text x="768" y="401" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#8b949e">/.well-known/openbounds.json · @advancedsuperintelligence</text>
+  <line x1="32" y1="378" x2="768" y2="378" stroke="#1e293b" stroke-width="1"/>
+  <text x="32" y="401" font-family="${fontMono}" font-size="10.5" fill="#94a3b8">openbounds.advancedsuperintelligence.workers.dev</text>
+  <text x="768" y="401" text-anchor="end" font-family="${fontMono}" font-size="10.5" fill="#94a3b8">/.well-known/openbounds.json · @advancedsuperintelligence</text>
 </svg>`;
 }

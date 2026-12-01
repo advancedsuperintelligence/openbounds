@@ -33,6 +33,9 @@
 --   ALTER TABLE problems ADD COLUMN next_tier_id TEXT;
 --   ALTER TABLE credits ADD COLUMN parent_witness TEXT;
 --   ALTER TABLE credits ADD COLUMN strategy_tags TEXT;
+--   -- v5 columns (Brand & Problem Discovery: Real-World Impact & Difficulty):
+--   ALTER TABLE problems ADD COLUMN impact TEXT;
+--   ALTER TABLE problems ADD COLUMN difficulty INTEGER DEFAULT 50;
 
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

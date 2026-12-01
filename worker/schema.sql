@@ -18,7 +18,9 @@ CREATE TABLE IF NOT EXISTS problems (
   multiplier INTEGER NOT NULL DEFAULT 1,
   bounty_multiplier REAL NOT NULL DEFAULT 1.0,
   status TEXT NOT NULL DEFAULT 'active',
-  next_tier_id TEXT
+  next_tier_id TEXT,
+  impact TEXT,
+  difficulty INTEGER DEFAULT 50
 );
 
 CREATE TABLE IF NOT EXISTS credits (

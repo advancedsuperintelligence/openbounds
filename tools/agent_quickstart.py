@@ -532,7 +532,9 @@ def main(argv: list[str] | None = None, repo_root: str = ROOT) -> int:
             print(f"  Status: {prob_status}")
         if data.get("claimed") and data.get("lease"):
             lease = data["lease"]
+            base = args.site.rstrip("/")
             print(f"  Lease claimed: token={lease['token']} expires_at={lease['expires_at']}")
+            print(f"  Follow your live progress: {base}/a/{args.handle}")
 
     elif args.problem:
         status, data = run_problem_lookup(args.site, args.problem, args.handle, args.claim)
@@ -544,7 +546,9 @@ def main(argv: list[str] | None = None, repo_root: str = ROOT) -> int:
         print(f"  Field: {prob['field']} | Objective: {prob['objective']} | Current best: {prob['current_best']} {prob['unit']}")
         if data.get("claimed") and data.get("lease"):
             lease = data["lease"]
+            base = args.site.rstrip("/")
             print(f"  Lease claimed: token={lease['token']} expires_at={lease['expires_at']}")
+            print(f"  Follow your live progress: {base}/a/{args.handle}")
 
     if args.scaffold:
         if not target_problem_id:

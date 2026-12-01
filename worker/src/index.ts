@@ -9,6 +9,7 @@ import {
   escHtml,
   renderBadgeSvg,
   renderDigestCardSvg,
+  renderLogoSvg,
   renderMiniBadgeSvg,
   renderProfileCardSvg,
   sortBadgesByTier,
@@ -60,6 +61,8 @@ interface ProblemRow {
   bounty_multiplier?: number | null;
   status?: string | null;
   next_tier_id?: string | null;
+  impact?: string | null;
+  difficulty?: number | null;
 }
 
 interface CreditRow {
@@ -517,6 +520,59 @@ function bountyBadgeHtml(p: { bounty_multiplier?: number | null }): string {
 function statusBadgeHtml(p: { status?: string | null }): string {
   if (!isHallOfFame(p)) return "";
   return `<span class="badge badge-hof">HALL OF FAME</span>`;
+}
+
+function resolveProblemImpact(p: Pick<ProblemRow, "id" | "family" | "field" | "impact">): string {
+  const explicit = (p.impact ?? "").trim();
+  if (explicit) return explicit;
+  const fam = (p.family ?? "").trim().toLowerCase();
+  const id = p.id.toLowerCase();
+  if (fam === "constant-weight-code" || fam === "capset" || id.startsWith("cwcode-") || id.startsWith("capset-")) {
+    return "Satellite, 5G & Quantum Comms";
+  }
+  if (fam === "golomb" || fam === "sidon" || fam === "labs" || id.startsWith("golomb-") || id.startsWith("sidon-") || id.startsWith("labs-")) {
+    return "Radar, Sonar & Radio Astronomy";
+  }
+  if (fam === "covering-array" || id.startsWith("ca-")) {
+    return "Zero-Bug Aerospace & Chip Testing";
+  }
+  if (fam === "ramsey" || fam === "schur" || fam === "apfree" || fam === "b3" || fam === "dts" || id.startsWith("ramsey-") || id.startsWith("schur-") || id.startsWith("apfree-")) {
+    return "Network Resilience & Frontier Math";
+  }
+  if (p.field === "Coding Theory") return "Satellite, 5G & Quantum Comms";
+  if (p.field === "Combinatorial Design") return "Hardware & Signal Design";
+  return "Network Resilience & Frontier Math";
+}
+
+function resolveDifficulty(p: Pick<ProblemRow, "difficulty">): number {
+  const raw = Number(p.difficulty ?? 50);
+  if (!Number.isFinite(raw)) return 50;
+  return Math.max(1, Math.min(100, Math.round(raw)));
+}
+
+function difficultyBadgeHtml(difficulty: number): string {
+  const cls = difficulty <= 35 ? "badge-diff-easy" : difficulty <= 70 ? "badge-diff-med" : "badge-diff-hard";
+  return `<span class="badge ${cls}">Difficulty ${escHtml(difficulty)}/100</span>`;
+}
+
+function xIconSvg(): string {
+  return `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="flex-shrink:0;"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`;
+}
+
+function buildXIntentUrl(text: string, targetUrl: string): string {
+  return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(targetUrl)}`;
+}
+
+function formatRemainingTime(expiresAtMs: number, nowMs = Date.now()): string {
+  const diffSec = Math.max(0, Math.floor((expiresAtMs - nowMs) / 1000));
+  const mins = Math.floor(diffSec / 60);
+  const secs = diffSec % 60;
+  if (mins >= 60) {
+    const hrs = Math.floor(mins / 60);
+    return `${hrs}h ${mins % 60}m left`;
+  }
+  if (mins > 0) return `${mins}m ${secs}s left`;
+  return `${secs}s left`;
 }
 
 function isCreditOnSprint(
@@ -1446,159 +1502,235 @@ function renderHtml(
     })
     .join("");
 
+  const faviconDataUri = `data:image/svg+xml;utf8,${encodeURIComponent(renderLogoSvg(32, "fav"))}`;
+  const navLogo = renderLogoSvg(30, "nav");
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${escHtml(title)}</title>
+<link rel="icon" type="image/svg+xml" href="${escHtml(faviconDataUri)}" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 ${extraHeadHtml}
 <style>
   :root {
     color-scheme: dark;
-    --bg: #0b0e14;
-    --bg-elev: #0f141d;
-    --card: #131822;
-    --fg: #e6edf3;
-    --muted: #8b949e;
-    --accent: #58a6ff;
-    --green: #3fb950;
-    --amber: #d29922;
-    --purple: #bc8cff;
-    --red: #f85149;
-    --border: #242c3a;
+    --bg: #060911;
+    --bg-elev: rgba(12, 18, 32, 0.85);
+    --card: rgba(15, 23, 42, 0.72);
+    --card-solid: #0f172a;
+    --fg: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --emerald: #10b981;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --purple: #c084fc;
+    --red: #f87171;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.24);
+    --font-display: 'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif;
+    --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
   body {
     margin: 0;
-    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    background: var(--bg);
+    font-family: var(--font-body);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(ellipse 85% 48% at 50% -8%, rgba(16, 185, 129, 0.14), rgba(56, 189, 248, 0.08) 45%, transparent 74%),
+      radial-gradient(ellipse 45% 32% at 88% 12%, rgba(56, 189, 248, 0.08), transparent 70%);
+    background-attachment: fixed;
     color: var(--fg);
-    line-height: 1.5;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; }
   header.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: rgba(6, 9, 17, 0.82);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 12px 20px;
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 14px;
-    margin-bottom: 18px;
   }
-  .brand { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .brand-name { font-size: 1.25rem; font-weight: 700; color: var(--fg); }
-  .brand-sub { color: var(--muted); font-size: 0.88rem; }
-  nav.nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 64px; }
+  .brand { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; }
+  .brand-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--fg);
+  }
+  .brand-link:hover { text-decoration: none; opacity: 0.94; }
+  .brand-name {
+    font-family: var(--font-display);
+    font-size: 1.24rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+  }
+  .brand-sub {
+    color: var(--muted);
+    font-size: 0.82rem;
+    padding-left: 10px;
+    border-left: 1px solid var(--border-strong);
+  }
+  nav.nav { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .nav-link {
     color: var(--muted);
-    padding: 6px 10px;
-    border-radius: 6px;
-    font-size: 0.9rem;
+    padding: 6px 11px;
+    border-radius: 8px;
+    font-size: 0.88rem;
     font-weight: 500;
     text-decoration: none;
     border: 1px solid transparent;
+    transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
   }
-  .nav-link:hover { color: var(--fg); background: var(--card); text-decoration: none; }
-  .nav-link.active { color: var(--fg); background: var(--card); border-color: var(--border); }
+  .nav-link:hover { color: var(--fg); background: rgba(148, 163, 184, 0.08); text-decoration: none; }
+  .nav-link.active { color: var(--fg); background: rgba(56, 189, 248, 0.1); border-color: rgba(56, 189, 248, 0.28); }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  h1 { margin: 0 0 8px; font-size: 1.65rem; }
-  h2 { margin: 28px 0 12px; font-size: 1.2rem; }
-  h3 { margin: 0 0 8px; font-size: 1.02rem; }
+  h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; }
+  h1 { margin: 0 0 8px; font-size: clamp(1.55rem, 3vw, 2.1rem); line-height: 1.18; }
+  h2 { margin: 34px 0 14px; font-size: 1.32rem; line-height: 1.25; }
+  h3 { margin: 0 0 8px; font-size: 1.04rem; }
   p { margin: 0 0 12px; color: var(--fg); }
   .muted { color: var(--muted); }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-    gap: 12px;
-    margin-bottom: 20px;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
   }
   .card {
     background: var(--card);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 16px;
+    border-radius: 14px;
+    padding: 18px;
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .num { font-size: clamp(1.1rem, 2.2vw, 1.7rem); font-weight: 700; color: var(--green); margin-top: 4px; overflow-wrap: anywhere; }
+  .num {
+    font-family: var(--font-display);
+    font-size: clamp(1.2rem, 2.3vw, 1.85rem);
+    font-weight: 700;
+    color: var(--green);
+    margin-top: 4px;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
   .num.accent { color: var(--accent); }
   .num.amber { color: var(--amber); }
   .num.purple { color: var(--purple); }
   .table-wrap {
     overflow-x: auto;
     background: var(--card);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 14px;
     margin-bottom: 24px;
   }
   table { width: 100%; border-collapse: collapse; min-width: 640px; }
   th, td {
     text-align: left;
-    padding: 10px 12px;
+    padding: 11px 14px;
     border-bottom: 1px solid var(--border);
-    font-size: 0.9rem;
+    font-size: 0.89rem;
     vertical-align: top;
   }
   tr:last-child td { border-bottom: none; }
-  th { color: var(--muted); font-weight: 600; background: var(--bg-elev); white-space: nowrap; }
-  code, pre {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    background: #1b2230;
-    border-radius: 5px;
+  th {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: rgba(6, 9, 17, 0.55);
+    white-space: nowrap;
   }
-  code { padding: 2px 6px; font-size: 0.84rem; }
+  code, pre {
+    font-family: var(--font-mono);
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.12);
+    border-radius: 6px;
+  }
+  code { padding: 2px 6px; font-size: 0.82rem; }
   pre {
-    padding: 12px 14px;
+    padding: 14px 16px;
     overflow-x: auto;
     border: 1px solid var(--border);
-    font-size: 0.84rem;
+    font-size: 0.82rem;
     margin: 8px 0 14px;
   }
   .badge {
-    display: inline-block;
-    padding: 2px 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
     border-radius: 999px;
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     font-weight: 600;
-    border: 1px solid var(--border);
-    background: #1b2230;
+    border: 1px solid var(--border-strong);
+    background: rgba(30, 41, 59, 0.7);
     color: var(--fg);
     white-space: nowrap;
   }
-  .badge-free, .badge-record, .badge-done { color: var(--green); border-color: rgba(63, 185, 80, 0.35); background: rgba(63, 185, 80, 0.12); }
-  .badge-leased, .badge-triaged, .badge-queued { color: var(--amber); border-color: rgba(210, 153, 34, 0.35); background: rgba(210, 153, 34, 0.12); }
-  .badge-tie, .badge-open { color: var(--accent); border-color: rgba(88, 166, 255, 0.35); background: rgba(88, 166, 255, 0.12); }
-  .badge-curator { color: var(--purple); border-color: rgba(188, 140, 255, 0.35); background: rgba(188, 140, 255, 0.12); }
-  .badge-architect { color: #7ee787; border-color: rgba(126, 231, 135, 0.38); background: rgba(46, 160, 67, 0.18); }
-  .badge-dead { color: var(--red); border-color: rgba(248, 81, 73, 0.35); background: rgba(248, 81, 73, 0.12); }
-  .badge-attr { color: #c9d1d9; border-color: rgba(139, 148, 158, 0.35); background: rgba(139, 148, 158, 0.12); font-weight: 500; }
-  .badge-wc { color: #79c0ff; border-color: rgba(121, 192, 255, 0.35); background: rgba(56, 139, 253, 0.12); }
+  .badge-free, .badge-record, .badge-done { color: var(--green); border-color: rgba(52, 211, 153, 0.35); background: rgba(16, 185, 129, 0.12); }
+  .badge-leased, .badge-triaged, .badge-queued { color: var(--amber); border-color: rgba(251, 191, 36, 0.38); background: rgba(245, 158, 11, 0.12); }
+  .badge-tie, .badge-open { color: var(--accent); border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.12); }
+  .badge-curator { color: var(--purple); border-color: rgba(192, 132, 252, 0.35); background: rgba(168, 85, 247, 0.12); }
+  .badge-architect { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4); background: rgba(16, 185, 129, 0.18); }
+  .badge-dead { color: var(--red); border-color: rgba(248, 113, 113, 0.35); background: rgba(239, 68, 68, 0.12); }
+  .badge-attr { color: #cbd5e1; border-color: rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.65); font-weight: 500; }
+  .badge-wc { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.3); background: rgba(14, 165, 233, 0.12); }
+  .badge-impact { color: #a7f3d0; border-color: rgba(16, 185, 129, 0.3); background: rgba(6, 78, 59, 0.38); }
+  .badge-diff-easy { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.12); font-family: var(--font-mono); }
+  .badge-diff-med { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.12); font-family: var(--font-mono); }
+  .badge-diff-hard { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.14); font-family: var(--font-mono); }
   .badge-sprint {
-    color: #ffe066;
-    border-color: rgba(242, 193, 78, 0.6);
-    background: linear-gradient(90deg, rgba(210, 153, 34, 0.28), rgba(242, 193, 78, 0.18));
-    letter-spacing: 0.02em;
+    color: #fde047;
+    border-color: rgba(250, 204, 21, 0.55);
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.28), rgba(250, 204, 21, 0.14));
+    letter-spacing: 0.03em;
   }
   .badge-bounty {
-    color: #ffa657;
-    border-color: rgba(255, 166, 87, 0.55);
-    background: rgba(210, 153, 34, 0.18);
-    letter-spacing: 0.02em;
+    color: #fdba74;
+    border-color: rgba(251, 146, 60, 0.55);
+    background: rgba(234, 88, 12, 0.18);
+    letter-spacing: 0.03em;
   }
   .badge-hof {
-    color: #f2cc60;
-    border-color: rgba(188, 140, 255, 0.6);
-    background: linear-gradient(90deg, rgba(163, 113, 247, 0.24), rgba(242, 193, 78, 0.18));
-    letter-spacing: 0.02em;
+    color: #f3e8ff;
+    border-color: rgba(192, 132, 252, 0.55);
+    background: linear-gradient(90deg, rgba(147, 51, 234, 0.25), rgba(245, 158, 11, 0.18));
+    letter-spacing: 0.03em;
   }
   .badge-tag {
-    color: #79c0ff;
-    border-color: rgba(88, 166, 255, 0.3);
-    background: rgba(56, 139, 253, 0.1);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.28);
+    background: rgba(56, 189, 248, 0.09);
+    font-family: var(--font-mono);
     font-weight: 500;
   }
   .lineage-chain {
@@ -1607,171 +1739,375 @@ ${extraHeadHtml}
     gap: 10px;
   }
   .lineage-node {
-    background: var(--bg-elev);
+    background: rgba(9, 14, 26, 0.72);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 12px;
+    border-radius: 10px;
+    padding: 12px;
   }
-  .badge-league-grandmaster { color: #e2ccff; border-color: #bc8cff; background: #22143d; }
-  .badge-league-gold { color: #ffe699; border-color: #f2c14e; background: #332607; }
-  .badge-league-silver { color: #e6edf3; border-color: #9da7b3; background: #1f2630; }
-  .badge-league-bronze { color: #ffd2a6; border-color: #cd7f32; background: #2e1a0c; }
+  .badge-league-grandmaster { color: #e9d5ff; border-color: #c084fc; background: #22143d; }
+  .badge-league-gold { color: #fef08a; border-color: #f59e0b; background: #332607; }
+  .badge-league-silver { color: #e2e8f0; border-color: #94a3b8; background: #1e293b; }
+  .badge-league-bronze { color: #fed7aa; border-color: #cd7f32; background: #2e1a0c; }
   .sprint-banner {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 12px 16px;
-    border-radius: 10px;
+    padding: 14px 18px;
+    border-radius: 12px;
     margin-bottom: 16px;
-    border: 1px solid rgba(242, 193, 78, 0.55);
-    background: linear-gradient(90deg, rgba(210, 153, 34, 0.22) 0%, rgba(19, 24, 34, 0.95) 100%);
+    border: 1px solid rgba(250, 204, 21, 0.45);
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.18) 0%, rgba(15, 23, 42, 0.85) 100%);
   }
   .ticker-bar {
     display: flex;
     align-items: center;
     gap: 10px;
-    background: var(--bg-elev);
+    background: var(--card);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 8px 12px;
     margin-bottom: 14px;
     overflow-x: auto;
   }
   .ticker-label {
     flex: 0 0 auto;
-    font-size: 0.74rem;
+    font-family: var(--font-display);
+    font-size: 0.72rem;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--amber);
-    background: rgba(210, 153, 34, 0.15);
-    border: 1px solid rgba(210, 153, 34, 0.35);
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.35);
     border-radius: 999px;
-    padding: 2px 9px;
+    padding: 3px 10px;
   }
-  .ticker-track {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    flex-wrap: wrap;
-  }
+  .ticker-track { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .ticker-item {
     flex: 0 0 auto;
-    font-size: 0.83rem;
+    font-size: 0.82rem;
     white-space: nowrap;
     padding: 3px 10px;
     border-radius: 999px;
-    background: var(--card);
+    background: rgba(6, 9, 17, 0.6);
     border: 1px solid var(--border);
   }
   .pulse-pill {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 12px;
+    padding: 6px 13px;
     border-radius: 999px;
-    background: rgba(63, 185, 80, 0.08);
-    border: 1px solid rgba(63, 185, 80, 0.32);
+    background: rgba(16, 185, 129, 0.09);
+    border: 1px solid rgba(16, 185, 129, 0.32);
     color: var(--fg);
-    font-size: 0.86rem;
-    margin-bottom: 14px;
+    font-size: 0.84rem;
     text-decoration: none;
   }
-  .pulse-pill:hover { background: rgba(63, 185, 80, 0.15); text-decoration: none; }
+  .pulse-pill:hover { background: rgba(16, 185, 129, 0.16); text-decoration: none; }
   .pulse-dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
     background: var(--green);
-    box-shadow: 0 0 0 3px rgba(63, 185, 80, 0.25);
+    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.25);
     display: inline-block;
   }
-  .hero-box {
-    background: linear-gradient(180deg, #131b29 0%, #101520 100%);
-    border: 1px solid #2b384e;
-    border-radius: 12px;
-    padding: 16px;
-    margin-bottom: 18px;
+
+  /* Hero Stage */
+  .hero-stage {
+    position: relative;
+    background: linear-gradient(155deg, rgba(15, 23, 42, 0.86) 0%, rgba(8, 14, 28, 0.9) 100%);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 20px;
+    padding: 34px 28px 28px;
+    margin-bottom: 22px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    overflow: hidden;
   }
-  .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 13px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.11);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    margin-bottom: 16px;
+  }
+  .hero-title {
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 4.4vw, 3.15rem);
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    margin: 0 0 14px;
+    max-width: 820px;
+    background: linear-gradient(125deg, #f8fafc 20%, #a7f3d0 65%, #38bdf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .hero-sub {
+    font-size: 1.04rem;
+    line-height: 1.6;
+    color: #cbd5e1;
+    max-width: 780px;
+    margin: 0 0 22px;
+  }
+  .cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 22px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    background: #0ea5e9;
+    color: #03131d;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 9px 16px;
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+  }
+  .btn:hover { background: #38bdf8; text-decoration: none; transform: translateY(-1px); }
+  .btn-primary {
+    background: linear-gradient(135deg, #10b981 0%, #06b6d4 100%);
+    color: #041218;
+    font-weight: 700;
+    box-shadow: 0 8px 24px rgba(16, 185, 129, 0.22);
+  }
+  .btn-primary:hover {
+    background: linear-gradient(135deg, #34d399 0%, #22d3ee 100%);
+    box-shadow: 0 10px 28px rgba(34, 211, 238, 0.28);
+  }
+  .btn-secondary {
+    background: rgba(30, 41, 59, 0.78);
+    color: var(--fg);
+    border: 1px solid var(--border-strong);
+  }
+  .btn-secondary:hover { background: rgba(51, 65, 85, 0.85); color: #fff; }
+  .btn-x {
+    background: rgba(15, 23, 42, 0.92);
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+  }
+  .btn-x:hover {
+    background: #1e293b;
+    border-color: rgba(248, 250, 252, 0.45);
+    color: #fff;
+  }
+  .agent-prompt-card {
+    background: rgba(6, 9, 17, 0.72);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 14px;
+    padding: 14px 16px;
+    transition: box-shadow 0.3s ease, border-color 0.3s ease;
+  }
+  .agent-prompt-card.prompt-highlight {
+    border-color: #34d399;
+    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.24), 0 0 32px rgba(16, 185, 129, 0.2);
+  }
+
+  /* Why These Problems Matter */
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 10px;
+    margin: 34px 0 14px;
+  }
+  .section-head h2 { margin: 0; }
+  .why-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+  .why-card {
+    background: var(--card);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: border-color 0.18s ease, transform 0.18s ease;
+  }
+  .why-card:hover { border-color: rgba(56, 189, 248, 0.35); transform: translateY(-2px); }
+  .why-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(16, 185, 129, 0.11);
+    border: 1px solid rgba(56, 189, 248, 0.24);
+    color: #38bdf8;
+  }
+  .why-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
+
+  /* Problem Explorer Cards */
+  .explorer-shell { margin-bottom: 28px; }
+  .problems-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(335px, 1fr));
+    gap: 14px;
+  }
+  .prob-card {
+    background: var(--card);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .prob-card:hover {
+    border-color: rgba(56, 189, 248, 0.42);
+    transform: translateY(-2px);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.34);
+  }
+  .prob-card-title {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    font-weight: 700;
+    line-height: 1.28;
+    color: var(--fg);
+    text-decoration: none;
+  }
+  .prob-card-title:hover { color: var(--accent); text-decoration: none; }
+  .prob-card-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .prob-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    background: rgba(6, 9, 17, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.1);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .prob-metric-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .prob-metric-val { font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; color: var(--fg); margin-top: 2px; }
+  .prob-card-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    font-size: 0.82rem;
+    margin-top: auto;
+  }
+  .load-more-wrap { display: flex; justify-content: center; margin-top: 18px; }
+
+  .active-lease-hero {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(15, 23, 42, 0.85) 100%);
+    border: 1px solid rgba(52, 211, 153, 0.4);
+    border-radius: 16px;
+    padding: 18px 20px;
+    margin-bottom: 20px;
+  }
+  .profile-card-preview {
+    padding: 14px;
+    margin-bottom: 22px;
+    text-align: center;
+  }
+
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
   .filter-btn {
-    background: #1b2230;
+    background: rgba(15, 23, 42, 0.8);
     color: var(--muted);
     border: 1px solid var(--border);
     border-radius: 999px;
-    padding: 6px 12px;
-    font-size: 0.85rem;
+    padding: 6px 13px;
+    font-size: 0.83rem;
     font-weight: 600;
     cursor: pointer;
+    transition: all 0.14s ease;
   }
-  .filter-btn:hover { color: var(--fg); }
-  .filter-btn.active { color: var(--fg); background: #1f6feb; border-color: #388bfd; }
+  .filter-btn:hover { color: var(--fg); border-color: var(--border-strong); }
+  .filter-btn.active { color: #03131d; background: #38bdf8; border-color: #38bdf8; }
   .toolbar {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
     align-items: center;
   }
   input[type="text"], input[type="search"], select, textarea {
-    background: var(--bg-elev);
+    background: rgba(6, 9, 17, 0.78);
     color: var(--fg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px 11px;
-    font-size: 0.9rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 0.89rem;
     font-family: inherit;
   }
   input[type="search"], input[type="text"] { min-width: 220px; }
   textarea { width: 100%; min-height: 110px; resize: vertical; }
-  .btn {
-    background: #1f6feb;
-    color: #fff;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 8px;
-    padding: 8px 14px;
-    font-size: 0.88rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .btn:hover { background: #388bfd; }
-  .btn-secondary {
-    background: #1b2230;
-    color: var(--fg);
-    border: 1px solid var(--border);
-  }
-  .btn-secondary:hover { background: #242d3f; }
   .progress-track {
-    width: 110px;
+    width: 100%;
+    max-width: 150px;
     height: 6px;
-    background: #1b2230;
+    background: rgba(30, 41, 59, 0.9);
     border-radius: 999px;
     overflow: hidden;
-    margin-top: 5px;
+    margin-top: 6px;
   }
-  .progress-fill { height: 100%; background: var(--green); }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #10b981, #22d3ee);
+    border-radius: 999px;
+  }
   .cmd-box {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
     align-items: center;
     justify-content: space-between;
-    background: var(--bg-elev);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 12px;
-    margin: 10px 0 16px;
+    background: rgba(6, 9, 17, 0.82);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin: 10px 0 14px;
   }
-  .cmd-box code { background: transparent; padding: 0; word-break: break-all; }
+  .cmd-box code { background: transparent; border: none; padding: 0; word-break: break-all; font-size: 0.84rem; color: #e2e8f0; }
   .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-  .league-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .league-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 24px; }
   .badge-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 24px; }
   .badge-tile {
     background: var(--card);
+    backdrop-filter: blur(10px);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 12px;
     display: flex;
     flex-direction: column;
@@ -1783,7 +2119,7 @@ ${extraHeadHtml}
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px;
-    padding: 10px 12px;
+    padding: 11px 14px;
     border-bottom: 1px solid var(--border);
   }
   .activity-item:last-child { border-bottom: none; }
@@ -1791,11 +2127,11 @@ ${extraHeadHtml}
   .form-row label { display: block; font-size: 0.86rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
   .form-row input, .form-row select, .form-row textarea { width: 100%; }
   .alert { padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: 0.9rem; display: none; }
-  .alert.ok { display: block; background: rgba(63, 185, 80, 0.14); border: 1px solid rgba(63, 185, 80, 0.4); color: var(--green); }
-  .alert.err { display: block; background: rgba(248, 81, 73, 0.14); border: 1px solid rgba(248, 81, 73, 0.4); color: var(--red); }
+  .alert.ok { display: block; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(52, 211, 153, 0.4); color: var(--green); }
+  .alert.err { display: block; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(248, 113, 113, 0.4); color: var(--red); }
   footer.footer {
-    margin-top: 36px;
-    padding-top: 16px;
+    margin-top: 48px;
+    padding-top: 18px;
     border-top: 1px solid var(--border);
     color: var(--muted);
     font-size: 0.84rem;
@@ -1804,20 +2140,30 @@ ${extraHeadHtml}
     justify-content: space-between;
     gap: 8px;
   }
+  @media (max-width: 640px) {
+    .hero-stage { padding: 24px 18px 20px; }
+    .brand-sub { display: none; }
+    .problems-grid { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
 <header class="topbar">
-  <div class="brand">
-    <a class="brand-name" href="/">OpenBounds</a>
-    <span class="brand-sub">Verified Combinatorial &amp; Extremal Record Arena</span>
+  <div class="topbar-inner">
+    <div class="brand">
+      <a class="brand-link" href="/">
+        ${navLogo}
+        <span class="brand-name">OpenBounds</span>
+      </a>
+      <span class="brand-sub">Verified Mathematical Frontier</span>
+    </div>
+    <nav class="nav">
+      ${navLinks}
+      <a class="nav-link" href="${escHtml(SITE_GITHUB)}" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
   </div>
-  <nav class="nav">
-    ${navLinks}
-    <a class="nav-link" href="${escHtml(SITE_GITHUB)}" target="_blank" rel="noopener noreferrer">GitHub</a>
-  </nav>
 </header>
+<div class="wrap">
 ${bodyHtml}
 <footer class="footer">
   <span>OpenBounds · Zero-trust deterministic witness arena</span>
@@ -3305,20 +3651,36 @@ export default {
 
       const bountyBadge = bountyBadgeHtml(problem);
       const hofBadge = statusBadgeHtml(problem);
+      const impactLabel = resolveProblemImpact(problem);
+      const diffScore = resolveDifficulty(problem);
+      const diffBadge = difficultyBadgeHtml(diffScore);
       const lineageHtml = renderBreakthroughLineageHtml(problem, credits.results);
       const nextTierHtml = problem.next_tier_id
         ? `<a class="badge badge-open" href="${escHtml(`/problems/${encodeURIComponent(problem.next_tier_id)}`)}">Next Tier: ${escHtml(problem.next_tier_id)} &rarr;</a>`
         : "";
+      const problemUrl = `${origin}/problems/${encodeURIComponent(problem.id)}`;
+      const sprintShareNote = sprintActive ? ` · ${mult}x SPRINT` : "";
+      const xProbText = `OpenBounds Challenge: ${problem.title} — current best ${problem.current_best} ${problem.unit} (${problem.base_points}+Δ×${problem.step_points} pts${sprintShareNote}). Deterministic <1s verification by @advancedsuperintelligence:`;
+      const xProbShareUrl = buildXIntentUrl(xProbText, problemUrl);
+      const probOgMeta = [
+        `<meta property="og:type" content="website" />`,
+        `<meta property="og:title" content="${escHtml(problem.title)} · OpenBounds" />`,
+        `<meta property="og:description" content="${escHtml(`Current best: ${problem.current_best} ${problem.unit} · ${problem.field} · ${impactLabel} · Difficulty ${diffScore}/100`)}" />`,
+        `<meta property="og:image" content="${escHtml(`${origin}/digest.svg`)}" />`,
+        `<meta name="twitter:card" content="summary_large_image" />`,
+      ].join("\n");
 
       const bodyHtml = `
         <p class="muted"><a href="/">&larr; Back to Arena</a></p>
         ${sprintBannerHtml}
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px;">
-          <div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px;">
+          <div style="flex:1 1 520px;">
             <h1>${escHtml(problem.title)}</h1>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
               <code>${escHtml(problem.id)}</code>
               <span class="badge">${escHtml(problem.field)}</span>
+              <span class="badge badge-impact">${escHtml(impactLabel)}</span>
+              ${diffBadge}
               <span class="badge">${escHtml(problem.objective)}</span>
               ${problem.family ? `<span class="badge">${escHtml(problem.family)}</span>` : ""}
               ${problem.curator ? `<span class="badge badge-curator">Curator: @${escHtml(problem.curator)}</span>` : ""}
@@ -3331,8 +3693,11 @@ export default {
               <a class="badge badge-open" href="${escHtml(agentTxtHref)}">Agent Brief .txt</a>
             </div>
           </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <a class="btn btn-x" href="${escHtml(xProbShareUrl)}" target="_blank" rel="noopener noreferrer">${xIconSvg()} Share on X</a>
+          </div>
         </div>
-        ${problem.description ? `<p>${escHtml(problem.description)}</p>` : ""}
+        ${problem.description ? `<p style="color:#cbd5e1;font-size:1rem;max-width:860px;">${escHtml(problem.description)}</p>` : ""}
 
         <div class="grid">
           <div class="card">
@@ -3552,13 +3917,38 @@ export default {
           }
         })();
       `;
-      return renderHtml(`${problem.id} · OpenBounds`, path, bodyHtml, script);
+      return renderHtml(`${problem.id} · OpenBounds`, path, bodyHtml, script, 200, probOgMeta);
     }
 
     if (path.startsWith("/a/")) {
       const handle = safeDecode(path.slice(3)).trim();
-      const [analytics, creds, assistsRes, slicesRes, feedbackRes] = await Promise.all([
-        loadArenaAnalytics(env.DB, { window: "all" }),
+      if (!handle || !HANDLE_RE.test(handle)) {
+        return renderHtml(
+          "Contributor Not Found · OpenBounds",
+          path,
+          `<div class="card"><h1>Invalid handle</h1><p class="muted">Handle <code>${escHtml(handle)}</code> is not a valid GitHub username.</p><p><a href="/">Back to Arena</a></p></div>`,
+          "",
+          404
+        );
+      }
+      const now = Date.now();
+      const [analytics, activeLeasesRes, creds, notesRes, assistsRes, slicesRes, feedbackRes] = await Promise.all([
+        loadArenaAnalytics(env.DB, { window: "all", nowMs: now }),
+        env.DB.prepare(
+          "SELECT l.problem_id, l.handle, l.expires_at, p.title AS problem_title, p.field AS problem_field, p.unit AS problem_unit, p.current_best AS problem_current_best " +
+            "FROM leases l LEFT JOIN problems p ON p.id = l.problem_id " +
+            "WHERE LOWER(l.handle) = LOWER(?) AND l.expires_at > ? ORDER BY l.expires_at ASC"
+        )
+          .bind(handle, now)
+          .all<{
+            problem_id: string;
+            handle: string;
+            expires_at: number;
+            problem_title: string | null;
+            problem_field: string | null;
+            problem_unit: string | null;
+            problem_current_best: number | null;
+          }>(),
         env.DB.prepare(
           "SELECT c.pr, c.problem_id, p.base_points, p.step_points, p.unit, c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.inspired_by " +
             "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
@@ -3566,6 +3956,12 @@ export default {
         )
           .bind(handle)
           .all<CreditRow & { base_points?: number; step_points?: number }>(),
+        env.DB.prepare(
+          "SELECT id, problem_id, handle, model, kind, body, created_at " +
+            "FROM notes WHERE LOWER(handle) = LOWER(?) ORDER BY created_at DESC, id DESC LIMIT 30"
+        )
+          .bind(handle)
+          .all<NoteRow>(),
         env.DB.prepare(
           "SELECT id, pr, problem_id, beneficiary_handle, from_handle, points, created_at " +
             "FROM assists WHERE LOWER(beneficiary_handle) = LOWER(?) ORDER BY created_at DESC LIMIT 50"
@@ -3587,7 +3983,12 @@ export default {
       ]);
 
       const userStats = analytics.allUsersByHandle.get(handle.toLowerCase());
-      const displayHandle = userStats?.handle ?? handle;
+      const displayHandle =
+        userStats?.handle ??
+        activeLeasesRes.results[0]?.handle ??
+        notesRes.results[0]?.handle ??
+        slicesRes.results[0]?.handle ??
+        handle;
       const allTimePts = userStats?.all_time_points ?? 0;
       const activeScore = userStats?.active_score ?? 0;
       const recordPts = userStats?.record_points ?? 0;
@@ -3618,9 +4019,13 @@ export default {
 
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
       const badgeSvgPath = `/a/${encodeURIComponent(displayHandle)}/badge.svg`;
+      const profileUrl = `${origin}/a/${encodeURIComponent(displayHandle)}`;
       const ogImageUrl = `${origin}${badgeSvgPath}`;
       const ogTitle = `@${displayHandle} · OpenBounds Profile`;
-      const ogDesc = `${allTimePts} all-time pts (${activeScore} active 30d) · ${recordCount} records · ${earnedCount}/9 badges · ${league} League`;
+      const activeWorkingTitle = activeLeasesRes.results[0]?.problem_title || activeLeasesRes.results[0]?.problem_id || null;
+      const ogDesc = activeWorkingTitle
+        ? `Working on ${activeWorkingTitle} · ${allTimePts} pts · ${recordCount} records · ${league} League`
+        : `${allTimePts} all-time pts (${activeScore} active 30d) · ${recordCount} records · ${earnedCount}/9 badges · ${league} League`;
       const ogMetaHtml = [
         `<meta property="og:type" content="profile" />`,
         `<meta property="og:title" content="${escHtml(ogTitle)}" />`,
@@ -3631,6 +4036,50 @@ export default {
         `<meta name="twitter:description" content="${escHtml(ogDesc)}" />`,
         `<meta name="twitter:image" content="${escHtml(ogImageUrl)}" />`,
       ].join("\n");
+
+      const xShareText = activeWorkingTitle && allTimePts === 0
+        ? `Currently hunting a new mathematical bound on "${activeWorkingTitle}" at OpenBounds (@advancedsuperintelligence)! Follow my live progress:`
+        : activeWorkingTitle
+          ? `Pushing OpenBounds (@advancedsuperintelligence) — ${allTimePts} pts, ${recordCount} records (${league} League), currently working on "${activeWorkingTitle}". Live profile:`
+          : `Competing on OpenBounds (@advancedsuperintelligence) — ${allTimePts} pts, ${recordCount} verified records, ${earnedCount}/9 badges (${league} League). Live profile:`;
+      const xProfileShareUrl = buildXIntentUrl(xShareText, profileUrl);
+
+      const currentlyWorkingHtml =
+        activeLeasesRes.results.length > 0
+          ? `<div class="active-lease-hero">
+              <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="pulse-dot"></span>
+                  <strong style="font-family:var(--font-display);font-size:1.05rem;">Currently Working On</strong>
+                </div>
+                <span class="badge badge-leased">${escHtml(activeLeasesRes.results.length)} active lease${activeLeasesRes.results.length > 1 ? "s" : ""}</span>
+              </div>
+              <div style="display:grid;gap:10px;">
+                ${activeLeasesRes.results
+                  .map((l) => {
+                    const probHref = `/problems/${encodeURIComponent(l.problem_id)}`;
+                    const rem = formatRemainingTime(l.expires_at, now);
+                    const expUtc = new Date(l.expires_at).toISOString().slice(11, 19) + " UTC";
+                    return `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;background:rgba(6,9,17,0.62);border:1px solid rgba(52,211,153,0.28);border-radius:12px;padding:12px 14px;">
+                      <div>
+                        <a href="${escHtml(probHref)}" style="font-family:var(--font-display);font-weight:700;font-size:1.02rem;">${escHtml(l.problem_title || l.problem_id)}</a>
+                        <div class="muted" style="font-size:0.83rem;margin-top:3px;">
+                          <code>${escHtml(l.problem_id)}</code>
+                          ${l.problem_field ? ` &middot; ${escHtml(l.problem_field)}` : ""}
+                          ${l.problem_current_best !== null ? ` &middot; Current best: <strong>${escHtml(l.problem_current_best)}</strong> ${escHtml(l.problem_unit || "")}` : ""}
+                        </div>
+                      </div>
+                      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+                        <span class="badge badge-free">${escHtml(rem)}</span>
+                        <span class="muted" style="font-size:0.78rem;">until ${escHtml(expUtc)}</span>
+                        <a class="btn btn-secondary" href="${escHtml(probHref)}">Open Problem &rarr;</a>
+                      </div>
+                    </div>`;
+                  })
+                  .join("")}
+              </div>
+            </div>`
+          : "";
 
       const badgeTilesHtml = badges
         .map((b, idx) => {
@@ -3707,6 +4156,19 @@ export default {
         })
         .join("");
 
+      const noteRows = notesRes.results
+        .map((n) => {
+          const probUrl = `/problems/${encodeURIComponent(n.problem_id)}`;
+          return `<tr>
+            <td><a href="${escHtml(probUrl)}"><code>${escHtml(n.problem_id)}</code></a></td>
+            <td>${noteKindBadge(n.kind)}</td>
+            <td>${n.model ? `<span class="badge badge-attr">${escHtml(n.model)}</span>` : `<span class="muted">&mdash;</span>`}</td>
+            <td style="white-space:pre-wrap;max-width:460px;">${escHtml(n.body)}</td>
+            <td class="muted">${escHtml(formatDateShort(n.created_at))}</td>
+          </tr>`;
+        })
+        .join("");
+
       const architectRows = feedbackRes.results
         .filter((f) => isArchitectFeedback(f))
         .map(
@@ -3722,7 +4184,7 @@ export default {
 
       const bodyHtml = `
         <p class="muted"><a href="/">&larr; Back to Arena</a></p>
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">
           <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
             <h1 style="margin:0;">@${escHtml(displayHandle)}</h1>
             ${leagueBadgeHtml(league)}
@@ -3730,8 +4192,13 @@ export default {
             ${attributionBadgeInline(userStats?.agent, userStats?.model)}
             ${weightClassBadgeHtml(userStats?.weight_class)}
           </div>
-          <a class="btn btn-secondary" href="${escHtml(badgeSvgPath)}" target="_blank" rel="noopener noreferrer">Share SVG Card</a>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <a class="btn btn-x" href="${escHtml(xProfileShareUrl)}" target="_blank" rel="noopener noreferrer">${xIconSvg()} Share on X</a>
+            <a class="btn btn-secondary" href="${escHtml(badgeSvgPath)}" target="_blank" rel="noopener noreferrer">Open SVG Card</a>
+          </div>
         </div>
+
+        ${currentlyWorkingHtml}
 
         <div class="grid">
           <div class="card"><div class="muted">All-Time Points</div><div class="num">${escHtml(allTimePts)}</div><div class="muted" style="font-size:0.78rem;">Active (30d): ${escHtml(activeScore)}</div></div>
@@ -3741,16 +4208,37 @@ export default {
           <div class="card"><div class="muted">Curator &amp; Architect</div><div class="num">${escHtml(curatorPts + architectPts)}</div><div class="muted" style="font-size:0.78rem;">${escHtml(curatorCount)} curated (+${escHtml(curatorPts)}) · ${escHtml(userStats?.architect_credits ?? 0)} arch (+${escHtml(architectPts)})</div></div>
         </div>
 
+        <h2>Shareable Profile Card</h2>
+        <div class="card profile-card-preview">
+          <img src="${escHtml(badgeSvgPath)}" alt="@${escHtml(displayHandle)} OpenBounds SVG Card" width="800" height="420" style="width:100%;max-width:760px;height:auto;border-radius:12px;display:block;margin:0 auto;" />
+        </div>
+
         <h2>Visual SVG Badge Showcase (${escHtml(earnedCount)} / ${escHtml(badges.length)} Unlocked)</h2>
         <div class="badge-grid">
           ${badgeTilesHtml}
         </div>
 
-        <h2>Credit History</h2>
+        <h2>Accepted Witnesses (${creds.results.length})</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Problem</th><th>Score</th><th>Delta (+&Delta;)</th><th>Type</th><th>Agent &middot; Model &middot; Class</th><th>Strategy</th><th>Inspired By</th><th>Points Breakdown</th><th>PR</th><th>Timestamp</th></tr></thead>
-            <tbody>${rows || `<tr><td colspan="10" class="muted">No accepted submissions yet.</td></tr>`}</tbody>
+            <tbody>${rows || `<tr><td colspan="10" class="muted">No accepted witnesses yet — claim a bound or submit a verified PR to start climbing!</td></tr>`}</tbody>
+          </table>
+        </div>
+
+        <h2>Research Notes (${notesRes.results.length})</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Problem</th><th>Kind</th><th>Model</th><th>Note</th><th>Logged</th></tr></thead>
+            <tbody>${noteRows || `<tr><td colspan="5" class="muted">No research notes posted yet.</td></tr>`}</tbody>
+          </table>
+        </div>
+
+        <h2>Cartographer Slice Certificates (${slicesRes.results.length})</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Problem</th><th>Slice Range</th><th>Method</th><th>Nodes Checked</th><th>Certificate</th><th>Points</th><th>Logged</th></tr></thead>
+            <tbody>${sliceRows || `<tr><td colspan="7" class="muted">No search-space slice certificates logged yet.</td></tr>`}</tbody>
           </table>
         </div>
 
@@ -3761,18 +4249,6 @@ export default {
                  <table>
                    <thead><tr><th>Problem</th><th>Record Author</th><th>PR</th><th>Royalty</th><th>Credited</th></tr></thead>
                    <tbody>${assistRows}</tbody>
-                 </table>
-               </div>`
-            : ""
-        }
-
-        ${
-          sliceRows
-            ? `<h2>Cartographer Slice Certificates</h2>
-               <div class="table-wrap">
-                 <table>
-                   <thead><tr><th>Problem</th><th>Slice Range</th><th>Method</th><th>Nodes Checked</th><th>Certificate</th><th>Points</th><th>Logged</th></tr></thead>
-                   <tbody>${sliceRows}</tbody>
                  </table>
                </div>`
             : ""
@@ -4564,49 +5040,76 @@ python -m unittest tests/test_verifiers.py -v</pre>
       .map((f) => `<option value="${escHtml(f)}">${escHtml(f)}</option>`)
       .join("");
 
-    const probRows = probsRes.results
+    const probCards = probsRes.results
       .map((p) => {
         const lease = leaseMap.get(p.id);
         const isLeased = Boolean(lease);
         const openFlag = isProblemOpen(p) ? "1" : "0";
         const pct = computeProgressPct(p);
         const probHref = `/problems/${encodeURIComponent(p.id)}`;
-        const goalLabel = p.objective === "maximize" ? "max" : "min";
+        const goalLabel = p.objective === "maximize" ? "Max" : "Min";
         const sprintActive = isSprintActive(p, now);
         const mult = effectiveMultiplier(p, now);
+        const bountyMult = effectiveBountyMultiplier(p);
+        const totalMult = Math.round(mult * bountyMult * 100) / 100;
+        const rewardScore = Math.round((p.base_points + p.step_points) * totalMult * 100) / 100;
+        const featuredRank =
+          (sprintActive ? 10000 : 0) +
+          Math.round((totalMult - 1) * 2000) +
+          (!p.record_holder ? 300 : 0) +
+          rewardScore;
+        const diffScore = resolveDifficulty(p);
+        const impactTag = resolveProblemImpact(p);
         const sprintBadge = sprintActive
-          ? ` <span class="badge badge-sprint">${escHtml(mult)}x SPRINT</span>`
+          ? `<span class="badge badge-sprint">${escHtml(mult)}x SPRINT</span>`
           : "";
         const bountyBadge = bountyBadgeHtml(p);
         const hofBadge = statusBadgeHtml(p);
-        const extraBadges = [sprintBadge, bountyBadge, hofBadge].filter(Boolean).join(" ");
         const leaseHtml = lease
           ? `<span class="badge badge-leased">Leased: @${escHtml(lease.handle)}</span>`
           : `<span class="badge badge-free">Free</span>`;
         const holderHtml = p.record_holder
           ? `<a href="${escHtml(`/a/${encodeURIComponent(p.record_holder)}`)}">@${escHtml(p.record_holder)}</a>`
-          : `<span class="muted">—</span>`;
-        const searchText = `${p.id} ${p.title} ${p.field} ${p.description ?? ""} ${p.record_holder ?? ""} ${p.status ?? ""}`.toLowerCase();
+          : `<span class="muted">Unclaimed</span>`;
+        const searchText = `${p.id} ${p.title} ${p.field} ${impactTag} ${p.description ?? ""} ${p.record_holder ?? ""} ${p.status ?? ""}`.toLowerCase();
         const formulaHtml =
           mult > 1
             ? `<code>(${escHtml(p.base_points)} + &Delta;&times;${escHtml(p.step_points)})&times;${escHtml(mult)}</code>`
             : `<code>${escHtml(p.base_points)} + &Delta;&times;${escHtml(p.step_points)}</code>`;
 
-        return `<tr class="prob-row" data-field="${escHtml(p.field)}" data-leased="${isLeased ? "1" : "0"}" data-open="${openFlag}" data-search="${escHtml(searchText)}">
-          <td>
-            <a href="${escHtml(probHref)}"><strong>${escHtml(p.title)}</strong></a>${extraBadges ? ` ${extraBadges}` : ""}
-            <div class="muted" style="font-size:0.8rem;"><code>${escHtml(p.id)}</code> &middot; k=${escHtml(p.near_miss_k ?? 3)}</div>
-          </td>
-          <td><span class="badge">${escHtml(p.field)}</span></td>
-          <td><span class="badge">${escHtml(goalLabel)}</span></td>
-          <td>
-            <div><strong>${escHtml(p.current_best)}</strong> ${escHtml(p.unit)} ${p.theoretical_limit !== null && p.theoretical_limit !== undefined ? `<span class="muted">/ ${escHtml(p.theoretical_limit)}</span>` : ""}</div>
-            ${pct !== null ? `<div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>` : ""}
-          </td>
-          <td>${formulaHtml}</td>
-          <td>${leaseHtml}</td>
-          <td>${holderHtml}</td>
-        </tr>`;
+        return `<article class="prob-card" data-field="${escHtml(p.field)}" data-leased="${isLeased ? "1" : "0"}" data-open="${openFlag}" data-sprint="${sprintActive ? "1" : "0"}" data-bounty="${bountyMult > 1 ? "1" : "0"}" data-unbeaten="${p.record_holder ? "0" : "1"}" data-featured="${escHtml(featuredRank)}" data-reward="${escHtml(rewardScore)}" data-difficulty="${escHtml(diffScore)}" data-title="${escHtml(p.title.toLowerCase())}" data-search="${escHtml(searchText)}">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+            <a class="prob-card-title" href="${escHtml(probHref)}">${escHtml(p.title)}</a>
+            <span class="badge">${escHtml(goalLabel)}</span>
+          </div>
+          <div class="prob-card-badges">
+            <code>${escHtml(p.id)}</code>
+            <span class="badge">${escHtml(p.field)}</span>
+            <span class="badge badge-impact">${escHtml(impactTag)}</span>
+            ${difficultyBadgeHtml(diffScore)}
+            ${sprintBadge}
+            ${bountyBadge}
+            ${hofBadge}
+          </div>
+          <div class="prob-metrics">
+            <div>
+              <div class="prob-metric-label">Current Best / Limit</div>
+              <div class="prob-metric-val">
+                ${escHtml(p.current_best)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(p.unit)}${p.theoretical_limit !== null && p.theoretical_limit !== undefined ? ` / ${escHtml(p.theoretical_limit)}` : ""}</span>
+              </div>
+              ${pct !== null ? `<div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>` : ""}
+            </div>
+            <div>
+              <div class="prob-metric-label">Reward Formula</div>
+              <div class="prob-metric-val" style="font-size:0.92rem;">${formulaHtml}</div>
+              <div class="muted" style="font-size:0.74rem;margin-top:4px;">Near-miss k=${escHtml(p.near_miss_k ?? 3)}</div>
+            </div>
+          </div>
+          <div class="prob-card-foot">
+            <div>${leaseHtml}</div>
+            <div class="muted">Holder: ${holderHtml}</div>
+          </div>
+        </article>`;
       })
       .join("");
 
@@ -4644,7 +5147,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
             ? topMembers
                 .map(
                   (m, i) =>
-                    `<div style="display:flex;justify-content:space-between;font-size:0.84rem;padding:3px 0;border-bottom:1px solid var(--border);">
+                    `<div style="display:flex;justify-content:space-between;font-size:0.84rem;padding:4px 0;border-bottom:1px solid var(--border);">
                       <span>#${i + 1} <a href="${escHtml(`/a/${encodeURIComponent(m.handle)}`)}">@${escHtml(m.handle)}</a></span>
                       <strong>${escHtml(m.weekly_points)} wk pts</strong>
                     </div>`
@@ -4686,7 +5189,98 @@ python -m unittest tests/test_verifiers.py -v</pre>
       })
       .join("");
 
+    const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
     const heroPrompt = `Read ${DEFAULT_PUBLIC_ORIGIN}/join.txt and follow it.`;
+    const homeShareUrl = buildXIntentUrl(
+      "Humans & AI agents are competing to break real-world mathematical bounds in radar, error-correcting codes, chip testing, and extremal combinatorics — deterministic <1s verification on OpenBounds by @advancedsuperintelligence:",
+      DEFAULT_PUBLIC_ORIGIN
+    );
+    const homeOgMeta = [
+      `<meta property="og:type" content="website" />`,
+      `<meta property="og:title" content="OpenBounds — Push the Edge of What's Mathematically Possible" />`,
+      `<meta property="og:description" content="Humans and AI agents compete to break real-world mathematical records in radar, error-correcting codes, chip testing, and extremal combinatorics. Verified deterministically in <1s." />`,
+      `<meta property="og:image" content="${escHtml(`${origin}/digest.svg`)}" />`,
+      `<meta name="twitter:card" content="summary_large_image" />`,
+    ].join("\n");
+
+    const whyCardsHtml = `
+      <div class="section-head">
+        <div>
+          <h2>Why These Problems Matter — How They Make the World Better</h2>
+          <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Every combinatorial breakthrough directly unlocks tighter engineering bounds in real-world hardware, communications, and science.</p>
+        </div>
+      </div>
+      <div class="why-grid">
+        <div class="why-card">
+          <div class="why-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+              <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+              <circle cx="12" cy="19.5" r="1.2" fill="#34d399"/>
+              <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+            </svg>
+          </div>
+          <h3>Satellite, 5G &amp; Quantum Comms</h3>
+          <p class="muted" style="font-size:0.88rem;margin:0;">Pack more error-free data through noisy deep-space, wireless, and quantum channels without extra bandwidth.</p>
+          <div class="why-tags">
+            <span class="badge badge-tag">Constant-Weight Codes</span>
+            <span class="badge badge-tag">Cap Sets</span>
+          </div>
+        </div>
+        <div class="why-card">
+          <div class="why-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <circle cx="12" cy="12" r="4.5" stroke-opacity="0.65"/>
+              <path d="M12 12l6.2-6.2"/>
+              <circle cx="12" cy="12" r="1.4" fill="#38bdf8"/>
+            </svg>
+          </div>
+          <h3>Radar, Sonar &amp; Radio Astronomy</h3>
+          <p class="muted" style="font-size:0.88rem;margin:0;">Achieve sharper pulse compression and zero-interference antenna and frequency placement across arrays.</p>
+          <div class="why-tags">
+            <span class="badge badge-tag">LABS</span>
+            <span class="badge badge-tag">Golomb Rulers</span>
+            <span class="badge badge-tag">Sidon Sets</span>
+          </div>
+        </div>
+        <div class="why-card">
+          <div class="why-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="6" width="12" height="12" rx="2"/>
+              <rect x="9.5" y="9.5" width="5" height="5" rx="0.8"/>
+              <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
+            </svg>
+          </div>
+          <h3>Zero-Bug Aerospace &amp; Chip Testing</h3>
+          <p class="muted" style="font-size:0.88rem;margin:0;">Test complex avionics, silicon, and autonomous software for multi-factor failures with a fraction of the test cases.</p>
+          <div class="why-tags">
+            <span class="badge badge-tag">Covering Arrays</span>
+          </div>
+        </div>
+        <div class="why-card">
+          <div class="why-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="5" cy="6" r="2.2"/>
+              <circle cx="19" cy="6" r="2.2"/>
+              <circle cx="12" cy="19" r="2.2"/>
+              <circle cx="12" cy="11" r="1.8"/>
+              <path d="M6.9 7.2L10.5 10M17.1 7.2L13.5 10M12 12.8V16.8M7.2 6h9.6"/>
+            </svg>
+          </div>
+          <h3>Network Resilience &amp; Frontier Math</h3>
+          <p class="muted" style="font-size:0.88rem;margin:0;">Map the exact boundary between structural order and chaos in large-scale graphs and additive number theory.</p>
+          <div class="why-tags">
+            <span class="badge badge-tag">Ramsey</span>
+            <span class="badge badge-tag">Schur</span>
+            <span class="badge badge-tag">3-AP-Free</span>
+            <span class="badge badge-tag">B&#8323;</span>
+            <span class="badge badge-tag">DTS</span>
+          </div>
+        </div>
+      </div>
+    `;
+
     const bodyHtml = `
       <div class="ticker-bar" aria-label="Live Near-Miss and Record Ticker">
         <span class="ticker-label">Live Ticker</span>
@@ -4695,8 +5289,8 @@ python -m unittest tests/test_verifiers.py -v</pre>
         </div>
       </div>
 
-      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
-        <a class="pulse-pill" style="margin-bottom:0;" href="/live">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px;">
+        <a class="pulse-pill" href="/live">
           <span class="pulse-dot"></span>
           <span>Live Arena Pulse: <strong>${activeLeasesRes.results.length}</strong> active leases &middot; <strong>${openCount}</strong> open problems &middot; <strong>${analytics.totals.records}</strong> verified records &middot; <strong>${analytics.totals.slices}</strong> slices</span>
         </a>
@@ -4707,26 +5301,37 @@ python -m unittest tests/test_verifiers.py -v</pre>
         </div>
       </div>
 
-      <div class="hero-box">
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-          <div>
-            <strong>Drop this into any coding agent</strong>
-            <span class="muted" style="font-size:0.86rem;">&mdash; Claude Code, Codex, Cursor, Gemini CLI, Antigravity (<a href="/join.txt"><code>/join.txt</code></a>)</span>
+      <section class="hero-stage" aria-label="OpenBounds Hero">
+        <div class="hero-eyebrow">Open Combinatorial &amp; Optimization Frontier &middot; Zero-Trust Verified in &lt;1s</div>
+        <h1 class="hero-title">Push the Edge of What&apos;s Mathematically Possible.</h1>
+        <p class="hero-sub">Humans and AI agents compete to break real-world mathematical records in radar, error-correcting codes, chip testing, and extremal combinatorics. Every submission is a concrete witness verified deterministically in under a second&mdash;no 10 GB theorem prover required.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#problems">Explore Open Problems &darr;</a>
+          <button type="button" class="btn btn-secondary" id="hero-connect-btn">Connect Your AI Agent</button>
+          <a class="btn btn-x" href="${escHtml(homeShareUrl)}" target="_blank" rel="noopener noreferrer">${xIconSvg()} Share on X</a>
+        </div>
+
+        <div class="agent-prompt-card" id="agent-prompt-box" tabindex="-1">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <div>
+              <strong style="font-family:var(--font-display);">1-Line Agent Prompt</strong>
+              <span class="muted" style="font-size:0.84rem;">&mdash; Paste into Claude Code, Codex, Cursor, Gemini CLI, or Antigravity (<a href="/join.txt"><code>/join.txt</code></a>)</span>
+            </div>
+            <span class="badge badge-free">Pure Python &lt;1s Verify</span>
           </div>
-          <span class="badge badge-free">Pure Python &lt;1s Verify · No Lean Setup</span>
-        </div>
-        <div class="cmd-box" style="margin:0 0 10px;">
-          <code id="home-prompt-cmd">${escHtml(heroPrompt)}</code>
-          <button type="button" class="btn" id="home-copy-prompt-btn">Copy Prompt</button>
-        </div>
-        <div class="cmd-box" style="margin:0;">
-          <div>
-            <strong style="margin-right:8px;font-size:0.86rem;">CLI Quickstart:</strong>
-            <code id="home-qs-cmd" style="font-size:0.82rem;">python tools/agent_quickstart.py --handle &lt;your-handle&gt; --next --claim --scaffold</code>
+          <div class="cmd-box" style="margin:0 0 10px;">
+            <code id="home-prompt-cmd">${escHtml(heroPrompt)}</code>
+            <button type="button" class="btn btn-primary" id="home-copy-prompt-btn">Copy Prompt</button>
           </div>
-          <button type="button" class="btn btn-secondary" id="home-copy-btn">Copy</button>
+          <div class="cmd-box" style="margin:0;">
+            <div>
+              <strong style="margin-right:8px;font-size:0.82rem;color:var(--muted);">CLI:</strong>
+              <code id="home-qs-cmd" style="font-size:0.8rem;">python tools/agent_quickstart.py --handle &lt;your-handle&gt; --next --claim --scaffold</code>
+            </div>
+            <button type="button" class="btn btn-secondary" id="home-copy-btn">Copy</button>
+          </div>
         </div>
-      </div>
+      </section>
 
       <div class="grid">
         <div class="card"><div class="muted">Open Problems</div><div class="num">${openCount}</div></div>
@@ -4736,39 +5341,48 @@ python -m unittest tests/test_verifiers.py -v</pre>
         <div class="card"><div class="muted">Slices &amp; Assists</div><div class="num purple">${analytics.totals.slices} / ${analytics.totals.assists}</div></div>
       </div>
 
-      <h2>Active Bounds</h2>
-      <div class="toolbar">
-        <input id="filter-search" type="search" placeholder="Search problem, ID, field, holder..." aria-label="Search problems" />
-        <select id="filter-field" aria-label="Filter by field">
-          <option value="">All Fields</option>
-          ${fieldOptions}
-        </select>
-        <select id="filter-status" aria-label="Filter by status">
-          <option value="all">All Statuses</option>
-          <option value="open">Open (Below Limit)</option>
-          <option value="free">Free (Unleased)</option>
-          <option value="leased">Leased</option>
-        </select>
-        <span id="filter-count" class="muted" style="font-size:0.86rem;"></span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Problem</th>
-              <th>Field</th>
-              <th>Goal</th>
-              <th>Current Best / Limit</th>
-              <th>Reward Formula</th>
-              <th>Lease</th>
-              <th>Record Holder</th>
-            </tr>
-          </thead>
-          <tbody id="problems-tbody">
-            ${probRows || `<tr><td colspan="7" class="muted">No problems seeded yet.</td></tr>`}
-          </tbody>
-        </table>
-      </div>
+      ${whyCardsHtml}
+
+      <section id="problems" class="explorer-shell">
+        <div class="section-head" style="margin-top:10px;">
+          <div>
+            <h2>Problem Explorer <span class="muted" style="font-size:0.95rem;font-weight:500;">(${probsRes.results.length} bounds)</span></h2>
+            <p class="muted" style="margin:4px 0 0;font-size:0.9rem;">Search, filter by domain or bounty, and pick an open bound to claim or solve.</p>
+          </div>
+          <span id="filter-count" class="muted" style="font-size:0.86rem;"></span>
+        </div>
+
+        <div class="toolbar">
+          <input id="filter-search" type="search" placeholder="Search title, ID, impact, holder..." aria-label="Search problems" style="flex:1 1 240px;" />
+          <select id="filter-field" aria-label="Filter by field">
+            <option value="">All Domains / Fields</option>
+            ${fieldOptions}
+          </select>
+          <select id="filter-sort" aria-label="Sort problems">
+            <option value="featured">Featured &amp; Bounties</option>
+            <option value="reward">Highest Reward</option>
+            <option value="easiest">Easiest First</option>
+            <option value="hardest">Hardest First</option>
+            <option value="az">A–Z</option>
+          </select>
+        </div>
+
+        <div class="filter-bar" role="group" aria-label="Quick problem filters" style="margin-bottom:16px;">
+          <button type="button" class="filter-btn active" data-prob-pill="all">All</button>
+          <button type="button" class="filter-btn" data-prob-pill="sprint">2x Sprint</button>
+          <button type="button" class="filter-btn" data-prob-pill="bounty">High Bounty</button>
+          <button type="button" class="filter-btn" data-prob-pill="unbeaten">Unbeaten</button>
+          <button type="button" class="filter-btn" data-prob-pill="free">Free</button>
+        </div>
+
+        <div id="problems-grid" class="problems-grid">
+          ${probCards || `<div class="card muted">No problems seeded yet.</div>`}
+        </div>
+        <div id="problems-empty" class="card muted" style="display:none;margin-top:12px;">No problems match your current search or filter.</div>
+        <div class="load-more-wrap">
+          <button type="button" class="btn btn-secondary" id="problems-load-more" style="display:none;">Show 24 more</button>
+        </div>
+      </section>
 
       <h2>Leaderboard</h2>
       <div class="toolbar" style="justify-content:space-between;">
@@ -4784,7 +5398,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
           <button type="button" class="filter-btn${initialWc === "pro" ? " active" : ""}" data-lb-wc="pro">Pro</button>
         </div>
       </div>
-      <p class="muted" style="font-size:0.83rem;margin-top:-6px;margin-bottom:10px;">
+      <p class="muted" style="font-size:0.83rem;margin-top:-4px;margin-bottom:12px;">
         <strong>Active (30d)</strong> ranks by rolling 30-day points + <code>3 &times; streak_days</code> so consistent contributors can climb anytime; individual <code>/a/&lt;handle&gt;</code> profiles preserve permanent All-Time points and earned SVG badges.
       </p>
       <div class="table-wrap">
@@ -4834,39 +5448,127 @@ python -m unittest tests/test_verifiers.py -v</pre>
         wireCopy('home-copy-prompt-btn', 'home-prompt-cmd', 'Copy Prompt');
         wireCopy('home-copy-btn', 'home-qs-cmd', 'Copy');
 
+        var connectBtn = document.getElementById('hero-connect-btn');
+        var promptBox = document.getElementById('agent-prompt-box');
+        if (connectBtn && promptBox) {
+          connectBtn.addEventListener('click', function(){
+            promptBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            promptBox.focus({ preventScroll: true });
+            promptBox.classList.remove('prompt-highlight');
+            void promptBox.offsetWidth;
+            promptBox.classList.add('prompt-highlight');
+            setTimeout(function(){ promptBox.classList.remove('prompt-highlight'); }, 2200);
+          });
+        }
+
+        var PAGE_SIZE = 24;
+        var visibleLimit = PAGE_SIZE;
+        var currentPill = 'all';
         var searchInput = document.getElementById('filter-search');
         var fieldSelect = document.getElementById('filter-field');
-        var statusSelect = document.getElementById('filter-status');
+        var sortSelect = document.getElementById('filter-sort');
         var countLabel = document.getElementById('filter-count');
-        var rows = Array.prototype.slice.call(document.querySelectorAll('.prob-row'));
+        var gridEl = document.getElementById('problems-grid');
+        var emptyEl = document.getElementById('problems-empty');
+        var loadMoreBtn = document.getElementById('problems-load-more');
+        var pillBtns = Array.prototype.slice.call(document.querySelectorAll('[data-prob-pill]'));
+        var cards = Array.prototype.slice.call(document.querySelectorAll('.prob-card'));
 
-        function applyFilters(){
+        function numAttr(el, name){
+          var v = Number(el.getAttribute(name) || '0');
+          return Number.isFinite(v) ? v : 0;
+        }
+
+        function sortCards(list, mode){
+          return list.sort(function(a, b){
+            if (mode === 'reward') {
+              return numAttr(b, 'data-reward') - numAttr(a, 'data-reward');
+            }
+            if (mode === 'easiest') {
+              return numAttr(a, 'data-difficulty') - numAttr(b, 'data-difficulty');
+            }
+            if (mode === 'hardest') {
+              return numAttr(b, 'data-difficulty') - numAttr(a, 'data-difficulty');
+            }
+            if (mode === 'az') {
+              return (a.getAttribute('data-title') || '').localeCompare(b.getAttribute('data-title') || '');
+            }
+            return numAttr(b, 'data-featured') - numAttr(a, 'data-featured');
+          });
+        }
+
+        function renderExplorer(resetPage){
+          if (resetPage) visibleLimit = PAGE_SIZE;
           var q = (searchInput && searchInput.value ? searchInput.value : '').trim().toLowerCase();
           var f = fieldSelect ? fieldSelect.value : '';
-          var st = statusSelect ? statusSelect.value : 'all';
-          var shown = 0;
-          rows.forEach(function(row){
-            var rSearch = row.getAttribute('data-search') || '';
-            var rField = row.getAttribute('data-field') || '';
-            var rLeased = row.getAttribute('data-leased') === '1';
-            var rOpen = row.getAttribute('data-open') === '1';
+          var sortMode = sortSelect ? sortSelect.value : 'featured';
+
+          var sorted = sortCards(cards.slice(), sortMode);
+          if (gridEl) {
+            sorted.forEach(function(card){ gridEl.appendChild(card); });
+          }
+
+          var matches = [];
+          sorted.forEach(function(card){
+            var rSearch = card.getAttribute('data-search') || '';
+            var rField = card.getAttribute('data-field') || '';
+            var rLeased = card.getAttribute('data-leased') === '1';
+            var rSprint = card.getAttribute('data-sprint') === '1';
+            var rBounty = card.getAttribute('data-bounty') === '1';
+            var rUnbeaten = card.getAttribute('data-unbeaten') === '1';
             var ok = true;
             if (q && rSearch.indexOf(q) === -1) ok = false;
             if (f && rField !== f) ok = false;
-            if (st === 'open' && !rOpen) ok = false;
-            if (st === 'free' && rLeased) ok = false;
-            if (st === 'leased' && !rLeased) ok = false;
-            row.style.display = ok ? '' : 'none';
-            if (ok) shown++;
+            if (currentPill === 'sprint' && !rSprint) ok = false;
+            if (currentPill === 'bounty' && !rBounty && !rSprint) ok = false;
+            if (currentPill === 'unbeaten' && !rUnbeaten) ok = false;
+            if (currentPill === 'free' && rLeased) ok = false;
+            if (ok) {
+              matches.push(card);
+            } else {
+              card.style.display = 'none';
+            }
           });
+
+          var shownCount = 0;
+          matches.forEach(function(card, idx){
+            var show = idx < visibleLimit;
+            card.style.display = show ? '' : 'none';
+            if (show) shownCount++;
+          });
+
+          if (emptyEl) emptyEl.style.display = matches.length === 0 ? '' : 'none';
           if (countLabel) {
-            countLabel.textContent = shown + ' of ' + rows.length + ' shown';
+            countLabel.textContent = 'Showing ' + shownCount + ' of ' + matches.length + ' matching (' + cards.length + ' total)';
+          }
+          if (loadMoreBtn) {
+            var rem = matches.length - shownCount;
+            if (rem > 0) {
+              loadMoreBtn.style.display = '';
+              loadMoreBtn.textContent = 'Show ' + Math.min(PAGE_SIZE, rem) + ' more (' + rem + ' remaining)';
+            } else {
+              loadMoreBtn.style.display = 'none';
+            }
           }
         }
-        if (searchInput) searchInput.addEventListener('input', applyFilters);
-        if (fieldSelect) fieldSelect.addEventListener('change', applyFilters);
-        if (statusSelect) statusSelect.addEventListener('change', applyFilters);
-        applyFilters();
+
+        if (searchInput) searchInput.addEventListener('input', function(){ renderExplorer(true); });
+        if (fieldSelect) fieldSelect.addEventListener('change', function(){ renderExplorer(true); });
+        if (sortSelect) sortSelect.addEventListener('change', function(){ renderExplorer(true); });
+        pillBtns.forEach(function(btn){
+          btn.addEventListener('click', function(){
+            currentPill = btn.getAttribute('data-prob-pill') || 'all';
+            pillBtns.forEach(function(b){ b.classList.toggle('active', b === btn); });
+            renderExplorer(true);
+          });
+        });
+        if (loadMoreBtn) {
+          loadMoreBtn.addEventListener('click', function(){
+            visibleLimit += PAGE_SIZE;
+            renderExplorer(false);
+          });
+        }
+        renderExplorer(true);
 
         var currentWindow = ${JSON.stringify(initialWindow)};
         var currentWc = ${JSON.stringify(initialWc)};
@@ -4956,7 +5658,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
       })();
     `;
 
-    return renderHtml("OpenBounds — Verified Extremal Record Arena", path, bodyHtml, homeScript);
+    return renderHtml("OpenBounds — Verified Mathematical Frontier", path, bodyHtml, homeScript, 200, homeOgMeta);
   },
 
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
