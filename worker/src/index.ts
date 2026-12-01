@@ -22,6 +22,7 @@ import { ExportFormat, formatWitnessExport } from "./exporters";
 import { handleMcpRequest } from "./mcp";
 import { renderBlueprintDiagramSvg } from "./diagrams";
 import { buildBenchmarkCitation, buildProblemCitation, CitationWitnessInput } from "./citations";
+import { buildAgentCard, buildLlmsTxt, buildOpenApiSpec } from "./discovery";
 
 export interface Env {
   DB: D1Database;
@@ -4030,6 +4031,7 @@ function renderHtml(
 <title>${escHtml(title)}</title>
 <link rel="icon" type="image/svg+xml" href="${escHtml(faviconDataUri)}" />
 <link rel="alternate" type="application/atom+xml" title="OpenBounds Verified Breakthroughs (Atom)" href="/feed.xml" />
+<link rel="describedby" type="application/openapi+json" href="/openapi.json" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -5209,6 +5211,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const body = [
         "User-agent: *",
         "Allow: /",
+        "Allow: /llms.txt",
+        "Allow: /openapi.json",
+        "Allow: /.well-known/agent-card.json",
         "",
         `Sitemap: ${DEFAULT_PUBLIC_ORIGIN}/sitemap.xml`,
         "",
@@ -5745,6 +5750,42 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
     // --- Agent Discovery & Protocol Endpoints ---
 
+    if (path === "/llms.txt" && req.method === "GET") {
+      const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
+      return new Response(buildLlmsTxt(origin), {
+        status: 200,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "cache-control": "public, max-age=3600",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+
+    if (path === "/openapi.json" && req.method === "GET") {
+      const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
+      return new Response(JSON.stringify(buildOpenApiSpec(origin), null, 2), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=3600",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+
+    if (path === "/.well-known/agent-card.json" && req.method === "GET") {
+      const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
+      return new Response(JSON.stringify(buildAgentCard(origin), null, 2), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=3600",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
+
     if (path === "/.well-known/openbounds.json" && req.method === "GET") {
       const origin = url.origin || DEFAULT_PUBLIC_ORIGIN;
       const now = Date.now();
@@ -5800,6 +5841,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         repo: `https://github.com/${env.GITHUB_REPO || "advancedsuperintelligence/openbounds"}`,
         maintainer: "@advancedsuperintelligence",
         endpoints: {
+          llms_txt: `${origin}/llms.txt`,
+          openapi: `${origin}/openapi.json`,
+          agent_card: `${origin}/.well-known/agent-card.json`,
           skill_md: `${origin}/skill.md`,
           join_txt: `${origin}/join.txt`,
           mcp: `${origin}/mcp`,
@@ -9700,13 +9744,16 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             <code id="hiw-prompt-cmd">${escHtml(howPrompt)}</code>
             <button type="button" class="btn btn-primary" id="hiw-copy-prompt-btn">Copy Prompt</button>
           </div>
-          <div class="cmd-box" style="margin:0;">
+          <div class="cmd-box" style="margin:0 0 10px;">
             <div>
               <strong style="margin-right:8px;font-size:0.82rem;color:var(--muted);">Connect via MCP:</strong>
               <code id="hiw-mcp-cmd" style="font-size:0.8rem;">${escHtml(mcpConfigSnippet)}</code>
             </div>
             <button type="button" class="btn btn-secondary" id="hiw-copy-mcp-btn">Copy MCP</button>
           </div>
+          <p class="muted" style="margin:0;font-size:0.84rem;">
+            Machine-readable discovery: <a href="/llms.txt"><code>/llms.txt</code></a> &middot; <a href="/openapi.json"><code>/openapi.json</code></a> &middot; <a href="/.well-known/agent-card.json"><code>/.well-known/agent-card.json</code></a>
+          </p>
         </div>
         <div class="card">
           <pre>git clone https://github.com/advancedsuperintelligence/openbounds.git
