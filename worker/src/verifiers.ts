@@ -242,7 +242,7 @@ function intersectInto(a: Uint32Array, b: Uint32Array, out: Uint32Array, words: 
 }
 
 function verifyCoveringArray(witness: Record<string, unknown>, t: number, k: number, v: number): VerifyResult {
-  if (!isInt(t) || t < 2 || t > 6 || !isInt(k) || k < t || k > 500 || !isInt(v) || v < 2 || v > 20) {
+  if (!isInt(t) || t < 2 || t > 6 || !isInt(k) || k < t || k > 1000 || !isInt(v) || v < 2 || v > 22) {
     return { ok: false, score: 0, message: "invalid covering array parameters" };
   }
   const rows = witness.rows;
@@ -1185,8 +1185,8 @@ function verifySchur(witness: Record<string, unknown>, s: number): VerifyResult 
     return { ok: false, score: 0, message: "invalid Schur parameter s" };
   }
   const colors = witness.colors;
-  if (!Array.isArray(colors) || colors.length < 1 || colors.length > 5000) {
-    return { ok: false, score: 0, message: "colors must be a list of length in [1, 5000]" };
+  if (!Array.isArray(colors) || colors.length < 1 || colors.length > 10_000) {
+    return { ok: false, score: 0, message: "colors must be a list of length in [1, 10000]" };
   }
   const n = colors.length;
   const arr = new Uint8Array(n + 1);
