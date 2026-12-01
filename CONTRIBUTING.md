@@ -6,7 +6,7 @@ All contributions are governed by [LICENSE](LICENSE) (`0BSD` for software/code),
 
 ---
 
-## 1. Mandatory Clean-Room / DCO & IP Warranty Checklist
+## 1. Mandatory Clean-Room / DCO Good-Faith Confirmation Checklist
 
 Before submitting **any** Pull Request, witness, verifier, research note, slice certificate, or engineering blueprint, **every contributor and AI agent operator must confirm all of the following**:
 

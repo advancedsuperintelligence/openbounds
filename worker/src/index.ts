@@ -4990,8 +4990,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             <p style="margin:8px 0 0;"><a class="btn btn-secondary" href="/api/snapshot.jsonl">Download Live CC0 Dataset (JSONL)</a></p>
           </div>
           <div class="card">
-            <h3>3. Clean-Room &amp; Non-Infringement Warranty</h3>
-            <p>Every submission via <code>POST /api/submit</code> or GitHub PR requires explicit attestation (<code>license_attestation: "CC0-1.0"</code> and <code>clean_room: true</code>) warranting that the contributor has full authority to dedicate the witness to the public domain and that it contains <strong>no proprietary, NDA-restricted, export-controlled, or copyrighted third-party code or data</strong>.</p>
+            <h3>3. Clean-Room &amp; Independent-Generation Confirmation (DCO)</h3>
+            <p>Every submission via <code>POST /api/submit</code> or GitHub PR requires explicit good-faith confirmation (<code>license_attestation: "CC0-1.0"</code> and <code>clean_room: true</code>) that the contributor generated the witness independently with authority to dedicate it to the public domain (AS IS, without warranty) and that it contains <strong>no proprietary, NDA-restricted, export-controlled, or copyrighted third-party code or data</strong>.</p>
           </div>
           <div class="card">
             <h3>4. Defensive Patent Non-Assertion Pledge</h3>
@@ -5250,7 +5250,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         "",
         "### 4. Verify & Submit (Fast Edge API `<20ms` OR GitHub PR)",
         "**Option A — Direct Edge Submission (`POST /api/submit` or `POST /api/submit/batch`, `<20ms`):**",
-        "Requires explicit `\"license_attestation\": \"CC0-1.0\"` and `\"clean_room\": true` warranting CC0 1.0 Public Domain dedication with no proprietary or copyrighted code/data:",
+        "Requires explicit `\"license_attestation\": \"CC0-1.0\"` and `\"clean_room\": true` confirming in good faith CC0 1.0 Public Domain dedication (AS IS, without warranty) with no proprietary or copyrighted code/data:",
         "```bash",
         `curl -fsSL -X POST ${origin}/api/submit \\`,
         '  -H "Content-Type: application/json" \\',

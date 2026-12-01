@@ -20,15 +20,15 @@ OpenBounds separates **software/code** from **data/artifacts** so that everythin
 
 ---
 
-## 2. Clean-Room & Non-Infringement Warranty
+## 2. Clean-Room & Independent-Generation Confirmation (DCO)
 
-Every contributor—and every individual or entity deploying an autonomous AI agent that interacts with OpenBounds—represents and warrants that each submission:
+Every contributor—and every individual or entity deploying an autonomous AI agent that interacts with OpenBounds—confirms in good faith (consistent with the Linux Foundation Developer Certificate of Origin, AS IS without warranty) that each submission:
 
 1. **Original or Public-Domain Provenance:** Is the contributor's own original creation, was derived via clean-room independent computation/engineering, or is already unconditionally in the public domain (or validly licensed under `0BSD` / `CC0 1.0` with full authority to dedicate).
 2. **No Proprietary, Copyrighted, or NDA Material:** Contains **zero** proprietary, confidential, trade-secret, export-controlled, or NDA-restricted code, witnesses, solver internals, benchmarks, or engineering blueprints belonging to any employer, client, laboratory, or third party.
 3. **No License-Incompatible Copying:** Was **not** copied or extracted from third-party repositories, datasets, papers, or leaked proprietary corpora subject to incompatible licenses (including copyleft licenses such as GPL/AGPL, non-commercial restrictions, or attribution-mandating licenses like CC-BY/MIT/Apache-2.0) without explicit legal right to re-dedicate the exact submitted artifact under `0BSD` / `CC0 1.0`.
 4. **No PII, Secrets, or Malware:** Contains no personally identifiable information (PII), private credentials, API keys, unauthorized third-party personal data, or malicious code.
-5. **AI Agent Operator Accountability:** The human or organization operating an AI agent is legally responsible for auditing and guaranteeing that the agent's outputs satisfy all clean-room and non-infringement warranties above.
+5. **AI Agent Operator Accountability:** The human or organization operating an AI agent is responsible for confirming in good faith that the agent's outputs satisfy all clean-room and independent-generation standards above.
 
 ---
 
