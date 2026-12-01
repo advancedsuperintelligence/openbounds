@@ -1292,6 +1292,101 @@ footer.footer {
   display: block;
   margin: 0 auto;
 }
+/* Hall of Impact & Moonshots */
+.badge-world-first {
+  color: #fef08a;
+  border-color: rgba(251, 191, 36, 0.58);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.28), rgba(234, 179, 8, 0.14));
+  letter-spacing: 0.03em;
+}
+.badge-calibration {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(14, 165, 233, 0.12);
+}
+.badge-moonshot {
+  color: #e9d5ff;
+  border-color: rgba(192, 132, 252, 0.48);
+  background: linear-gradient(90deg, rgba(147, 51, 234, 0.25), rgba(56, 189, 248, 0.14));
+  letter-spacing: 0.03em;
+}
+.impact-trophy-callout {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(15, 23, 42, 0.9) 55%, rgba(147, 51, 234, 0.12) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  border-radius: 16px;
+  padding: 22px 24px;
+  margin-bottom: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  box-shadow: var(--shadow-card);
+}
+.impact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(335px, 1fr));
+  gap: 14px;
+  margin-bottom: 28px;
+}
+.impact-card {
+  background: linear-gradient(155deg, rgba(11, 17, 32, 0.9) 0%, rgba(7, 12, 24, 0.95) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+.impact-card:hover {
+  border-color: rgba(52, 211, 153, 0.45);
+  transform: translateY(-2px);
+}
+.impact-card.is-world-first {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.1) 0%, rgba(11, 17, 32, 0.94) 100%);
+}
+.moonshot-card {
+  background: linear-gradient(155deg, rgba(17, 14, 34, 0.9) 0%, rgba(8, 13, 26, 0.95) 100%);
+  border: 1px solid rgba(192, 132, 252, 0.28);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+.moonshot-card:hover {
+  border-color: rgba(192, 132, 252, 0.55);
+  transform: translateY(-2px);
+}
+.impact-split-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.impact-mini-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.impact-mini-item {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 0.16s ease;
+}
+.impact-mini-item:hover {
+  border-color: rgba(56, 189, 248, 0.36);
+}
 @media (max-width: 640px) {
   .hero-stage { padding: 24px 18px 20px; }
   .hero-stage.hero-flagship {

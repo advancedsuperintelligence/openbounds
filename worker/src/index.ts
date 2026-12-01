@@ -23,6 +23,7 @@ import { handleMcpRequest } from "./mcp";
 import { renderBlueprintDiagramSvg } from "./diagrams";
 import { buildBenchmarkCitation, buildProblemCitation, CitationWitnessInput } from "./citations";
 import { buildAgentCard, buildLlmsTxt, buildOpenApiSpec } from "./discovery";
+import { CROWN_JEWELS, classifyBreakthrough } from "./impact";
 
 export interface Env {
   DB: D1Database;
@@ -640,6 +641,205 @@ async function loadActiveExternalBountiesMap(db: D1Database): Promise<Map<string
     // Ignore if external_bounties table not yet migrated
   }
   return map;
+}
+
+interface ImpactJoinRow {
+  pr: number;
+  problem_id: string;
+  handle: string;
+  score: number;
+  delta: number;
+  is_record: number;
+  points: number;
+  witness_hash: string;
+  credited_at: string;
+  credit_type: string | null;
+  agent: string | null;
+  model: string | null;
+  solver: string | null;
+  headline: string | null;
+  impact_summary: string | null;
+  provenance: string | null;
+  problem_title: string | null;
+  problem_field: string | null;
+  problem_family: string | null;
+  problem_objective: string | null;
+  problem_unit: string | null;
+  problem_current_best: number | null;
+  problem_theoretical_limit: number | null;
+  problem_difficulty: number | null;
+  problem_downloads_count: number | null;
+  problem_demand_votes: number | null;
+  problem_bounty_multiplier: number | null;
+  problem_multiplier: number | null;
+}
+
+async function loadImpactData(db: D1Database) {
+  const crownIds = CROWN_JEWELS.map((c) => c.problem_id);
+  const crownPlaceholders = crownIds.map(() => "?").join(", ");
+
+  const [recordsRes, crownProbsRes, extBountyMap, notesRes, slicesRes, priorCountsRes] = await Promise.all([
+    db
+      .prepare(
+        "SELECT c.pr, c.problem_id, c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, " +
+          "c.credit_type, c.agent, c.model, c.solver, c.headline, c.impact_summary, c.provenance, " +
+          "p.title AS problem_title, p.field AS problem_field, p.family AS problem_family, p.objective AS problem_objective, " +
+          "p.unit AS problem_unit, p.current_best AS problem_current_best, p.theoretical_limit AS problem_theoretical_limit, " +
+          "p.difficulty AS problem_difficulty, p.downloads_count AS problem_downloads_count, p.demand_votes AS problem_demand_votes, " +
+          "p.bounty_multiplier AS problem_bounty_multiplier, p.multiplier AS problem_multiplier " +
+          "FROM credits c JOIN problems p ON p.id = c.problem_id " +
+          "WHERE c.is_record = 1 " +
+          "ORDER BY c.points DESC, c.credited_at DESC LIMIT 200"
+      )
+      .all<ImpactJoinRow>(),
+    db
+      .prepare(
+        `SELECT id, title, field, family, objective, unit, current_best, theoretical_limit, record_holder, difficulty, downloads_count, demand_votes, bounty_multiplier, multiplier, impact, status FROM problems WHERE id IN (${crownPlaceholders})`
+      )
+      .bind(...crownIds)
+      .all<ProblemRow>(),
+    loadActiveExternalBountiesMap(db),
+    db.prepare("SELECT problem_id, COUNT(*) AS cnt FROM notes GROUP BY problem_id").all<{ problem_id: string; cnt: number }>(),
+    db.prepare("SELECT problem_id, COUNT(*) AS cnt FROM slices GROUP BY problem_id").all<{ problem_id: string; cnt: number }>(),
+    db
+      .prepare("SELECT problem_id, COUNT(*) AS cnt FROM credits WHERE is_record = 1 GROUP BY problem_id")
+      .all<{ problem_id: string; cnt: number }>(),
+  ]);
+
+  const notesMap = new Map(notesRes.results.map((r) => [r.problem_id, Number(r.cnt) || 0]));
+  const slicesMap = new Map(slicesRes.results.map((r) => [r.problem_id, Number(r.cnt) || 0]));
+  const priorCountMap = new Map(priorCountsRes.results.map((r) => [r.problem_id, Number(r.cnt) || 0]));
+  const crownProbMap = new Map(crownProbsRes.results.map((p) => [p.id, p]));
+
+  const bestByProblem = new Map<string, ImpactJoinRow>();
+  for (const row of recordsRes.results) {
+    const existing = bestByProblem.get(row.problem_id);
+    if (!existing) {
+      bestByProblem.set(row.problem_id, row);
+      continue;
+    }
+    const isMax = row.problem_objective === "maximize";
+    const better = isMax ? row.score > existing.score : row.score < existing.score;
+    if (better || (row.score === existing.score && row.credited_at > existing.credited_at)) {
+      bestByProblem.set(row.problem_id, row);
+    }
+  }
+
+  const hallOfImpact = [...bestByProblem.values()]
+    .map((row) => {
+      const extBounty = extBountyMap.get(row.problem_id) ?? null;
+      const classification = classifyBreakthrough(
+        {
+          id: row.problem_id,
+          title: row.problem_title,
+          field: row.problem_field,
+          objective: row.problem_objective,
+          unit: row.problem_unit,
+          current_best: row.problem_current_best,
+          theoretical_limit: row.problem_theoretical_limit,
+          difficulty: row.problem_difficulty,
+          downloads_count: row.problem_downloads_count,
+          demand_votes: row.problem_demand_votes,
+          bounty_multiplier: row.problem_bounty_multiplier,
+          multiplier: row.problem_multiplier,
+        },
+        {
+          pr: row.pr,
+          problem_id: row.problem_id,
+          handle: row.handle,
+          score: row.score,
+          delta: row.delta,
+          is_record: row.is_record,
+          points: row.points,
+          witness_hash: row.witness_hash,
+          credited_at: row.credited_at,
+          credit_type: row.credit_type,
+          agent: row.agent,
+          model: row.model,
+          solver: row.solver,
+          headline: row.headline,
+          impact_summary: row.impact_summary,
+          provenance: row.provenance,
+        },
+        {
+          notes_count: notesMap.get(row.problem_id) ?? 0,
+          slices_count: slicesMap.get(row.problem_id) ?? 0,
+          prior_records_count: Math.max(0, (priorCountMap.get(row.problem_id) ?? 1) - 1),
+          external_bounty: extBounty,
+        }
+      );
+
+      return {
+        pr: row.pr,
+        problem_id: row.problem_id,
+        title: row.problem_title ?? row.problem_id,
+        field: row.problem_field ?? "Combinatorics",
+        family: row.problem_family ?? null,
+        objective: row.problem_objective ?? "minimize",
+        unit: row.problem_unit ?? "",
+        score: row.score,
+        delta: row.delta,
+        theoretical_limit: row.problem_theoretical_limit,
+        points: row.points,
+        handle: row.handle,
+        agent: row.agent ?? null,
+        model: row.model ?? null,
+        solver: row.solver ?? null,
+        headline: row.headline ?? null,
+        impact_summary: row.impact_summary ?? null,
+        witness_hash: row.witness_hash,
+        credited_at: row.credited_at,
+        downloads_count: row.problem_downloads_count ?? 0,
+        demand_votes: row.problem_demand_votes ?? 0,
+        difficulty: row.problem_difficulty ?? 50,
+        tier: classification.tier,
+        pct_gain: classification.pct_gain,
+        impact_score: classification.impact_score,
+        impact_reason: classification.impact_reason,
+        is_crown_jewel: classification.is_crown_jewel,
+      };
+    })
+    .sort((a, b) => {
+      if (Math.abs(b.impact_score - a.impact_score) > 1e-9) return b.impact_score - a.impact_score;
+      if (b.points !== a.points) return b.points - a.points;
+      return b.credited_at.localeCompare(a.credited_at);
+    });
+
+  const moonshots = CROWN_JEWELS.map((jewel) => {
+    const prob = crownProbMap.get(jewel.problem_id);
+    const extBounty = extBountyMap.get(jewel.problem_id) ?? null;
+    return {
+      problem_id: jewel.problem_id,
+      title: jewel.title,
+      problem_title: prob?.title ?? jewel.title,
+      domain: jewel.domain,
+      why_it_matters: jewel.why_it_matters,
+      published_benchmark_note: jewel.published_benchmark_note,
+      impact_class: jewel.impact_class,
+      frontier_target: jewel.frontier_target,
+      current_best: prob?.current_best ?? null,
+      theoretical_limit: prob?.theoretical_limit ?? null,
+      unit: prob?.unit ?? null,
+      objective: prob?.objective ?? null,
+      record_holder: prob?.record_holder ?? null,
+      difficulty: prob?.difficulty ?? null,
+      external_bounty: extBounty,
+    };
+  });
+
+  const worldFirstCount = hallOfImpact.filter((item) => item.tier === "world-first").length;
+  const calibrationCount = hallOfImpact.filter((item) => item.tier === "calibration").length;
+
+  return {
+    generated_at: new Date().toISOString(),
+    hall_of_impact: hallOfImpact,
+    moonshots,
+    stats: {
+      world_first_count: worldFirstCount,
+      calibration_count: calibrationCount,
+      moonshot_count: moonshots.length,
+    },
+  };
 }
 
 function parseExportFormat(raw: string | null): ExportFormat | null {
@@ -1313,6 +1513,22 @@ async function getProblemDetail(
   };
 }
 
+function pickWeightedRandomCandidate(
+  items: Array<{ problem: ProblemRow; score: number }>
+): ProblemRow {
+  if (items.length === 1) return items[0].problem;
+  let totalWeight = 0;
+  for (const item of items) {
+    totalWeight += Math.max(0.001, item.score);
+  }
+  let r = Math.random() * totalWeight;
+  for (const item of items) {
+    r -= Math.max(0.001, item.score);
+    if (r <= 0) return item.problem;
+  }
+  return items[items.length - 1].problem;
+}
+
 async function executeDeskNext(
   db: D1Database,
   opts: { handle: string; field: string; claim: boolean }
@@ -1326,10 +1542,8 @@ async function executeDeskNext(
   }
 
   const now = Date.now();
-  const [probsRes, leasesRes, countsRes, extBountyMap] = await Promise.all([
-    field
-      ? db.prepare("SELECT * FROM problems WHERE LOWER(field) = LOWER(?)").bind(field).all<ProblemRow>()
-      : db.prepare("SELECT * FROM problems").all<ProblemRow>(),
+  const [maxRowRes, leasesRes, countsRes, extBountyMap] = await Promise.all([
+    db.prepare("SELECT rowid AS max_rowid FROM problems ORDER BY rowid DESC LIMIT 1").first<{ max_rowid: number }>(),
     db.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE expires_at > ?")
       .bind(now)
       .all<LeasePublic>(),
@@ -1339,44 +1553,79 @@ async function executeDeskNext(
   ]);
 
   const activeLeases = leasesRes.results;
-  const leaseMap = new Map(activeLeases.map((l) => [l.problem_id, l]));
-  const countMap = new Map(countsRes.results.map((c) => [c.problem_id, c.cnt]));
+  const maxRowId = Math.max(1, Number(maxRowRes?.max_rowid ?? 103000) || 103000);
+  const randomStart = maxRowId > 250 ? 1 + Math.floor(Math.random() * Math.max(1, maxRowId - 200)) : 1;
 
-  const candidates = probsRes.results
-    .filter((p) => {
-      const l = leaseMap.get(p.id);
-      if (!l) return true;
-      return Boolean(handle) && l.handle.toLowerCase() === handle.toLowerCase();
+  const topSql = field
+    ? "SELECT * FROM problems WHERE LOWER(field) = LOWER(?) AND COALESCE(status, 'active') != 'hall_of_fame' " +
+      "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) " +
+      "ORDER BY multiplier DESC, bounty_multiplier DESC LIMIT 50"
+    : "SELECT * FROM problems WHERE COALESCE(status, 'active') != 'hall_of_fame' " +
+      "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) " +
+      "ORDER BY multiplier DESC, bounty_multiplier DESC LIMIT 50";
+
+  const sliceSql = field
+    ? "SELECT * FROM problems WHERE rowid >= ? AND LOWER(field) = LOWER(?) AND COALESCE(status, 'active') != 'hall_of_fame' " +
+      "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) LIMIT 200"
+    : "SELECT * FROM problems WHERE rowid >= ? AND COALESCE(status, 'active') != 'hall_of_fame' " +
+      "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) LIMIT 200";
+
+  const [topPoolRes, slicePoolRes] = await Promise.all([
+    field
+      ? db.prepare(topSql).bind(field, now).all<ProblemRow>()
+      : db.prepare(topSql).bind(now).all<ProblemRow>(),
+    field
+      ? db.prepare(sliceSql).bind(randomStart, field, now).all<ProblemRow>()
+      : db.prepare(sliceSql).bind(randomStart, now).all<ProblemRow>(),
+  ]);
+
+  const poolMap = new Map<string, ProblemRow>();
+  for (const p of topPoolRes.results) {
+    poolMap.set(p.id, p);
+  }
+  for (const p of slicePoolRes.results) {
+    if (poolMap.size >= 250) break;
+    if (!poolMap.has(p.id)) poolMap.set(p.id, p);
+  }
+
+  // Fallback wraparound if randomStart landed past the last matching row for a rare field
+  if (poolMap.size < 25) {
+    const wrapSql = field
+      ? "SELECT * FROM problems WHERE LOWER(field) = LOWER(?) AND COALESCE(status, 'active') != 'hall_of_fame' " +
+        "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) LIMIT 200"
+      : "SELECT * FROM problems WHERE COALESCE(status, 'active') != 'hall_of_fame' " +
+        "AND id NOT IN (SELECT problem_id FROM leases WHERE expires_at > ?) LIMIT 200";
+    const wrapRes = field
+      ? await db.prepare(wrapSql).bind(field, now).all<ProblemRow>()
+      : await db.prepare(wrapSql).bind(now).all<ProblemRow>();
+    for (const p of wrapRes.results) {
+      if (poolMap.size >= 250) break;
+      if (!poolMap.has(p.id)) poolMap.set(p.id, p);
+    }
+  }
+
+  const countMap = new Map(countsRes.results.map((c) => [c.problem_id, c.cnt]));
+  const scoredPool = [...poolMap.values()]
+    .map((p) => {
+      const subCount = countMap.get(p.id) ?? 0;
+      const head = computeHeadroom(p);
+      const demand = (p.demand_votes ?? 0) * 0.25 + (p.downloads_count ?? 0) * 0.1;
+      const mult = effectiveMultiplier(p, now) * effectiveBountyMultiplier(p);
+      const ext = extBountyMap.has(p.id) ? 5.0 : 0;
+      const baseScore = (1 + demand) * mult * (1 + Math.min(100, head) * 0.01) + ext;
+      const freshnessFactor = subCount === 0 ? 1.5 : 1 / (1 + subCount);
+      const openFactor = isProblemOpen(p) ? 1.0 : 0.05;
+      const score = Math.max(0.01, baseScore * freshnessFactor * openFactor);
+      return { problem: p, score };
     })
     .sort((a, b) => {
-      const hofA = isHallOfFame(a) ? 1 : 0;
-      const hofB = isHallOfFame(b) ? 1 : 0;
-      if (hofA !== hofB) return hofA - hofB;
-
-      const subA = countMap.get(a.id) ?? 0;
-      const subB = countMap.get(b.id) ?? 0;
-      if (subA !== subB) return subA - subB;
-
-      const headA = computeHeadroom(a);
-      const headB = computeHeadroom(b);
-      const demandA = (a.demand_votes ?? 0) * 0.25 + (a.downloads_count ?? 0) * 0.1;
-      const demandB = (b.demand_votes ?? 0) * 0.25 + (b.downloads_count ?? 0) * 0.1;
-      const multA = effectiveMultiplier(a, now) * effectiveBountyMultiplier(a);
-      const multB = effectiveMultiplier(b, now) * effectiveBountyMultiplier(b);
-      const extA = extBountyMap.has(a.id) ? 5.0 : 0;
-      const extB = extBountyMap.has(b.id) ? 5.0 : 0;
-      const scoreA = (1 + demandA) * multA * (1 + Math.min(100, headA) * 0.01) + extA;
-      const scoreB = (1 + demandB) * multB * (1 + Math.min(100, headB) * 0.01) + extB;
-      if (Math.abs(scoreB - scoreA) > 1e-9) return scoreB - scoreA;
-
-      const ptsA = (a.base_points + a.step_points) * multA;
-      const ptsB = (b.base_points + b.step_points) * multB;
-      if (ptsB !== ptsA) return ptsB - ptsA;
-
-      return a.id.localeCompare(b.id);
+      if (Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
+      return a.problem.id.localeCompare(b.problem.id);
     });
 
-  if (candidates.length === 0) {
+  let topPool = scoredPool.slice(0, 60);
+
+  if (topPool.length === 0) {
     return {
       ok: true,
       status: 200,
@@ -1392,19 +1641,19 @@ async function executeDeskNext(
   }
 
   if (shouldClaim) {
-    for (const chosen of candidates) {
+    const maxAttempts = Math.min(5, topPool.length);
+    for (let attempt = 0; attempt < maxAttempts && topPool.length > 0; attempt++) {
+      const chosen = pickWeightedRandomCandidate(topPool);
       const token = crypto.randomUUID();
       const expiresAt = now + LEASE_TTL_MS;
-      const res = await db.prepare(
-        "INSERT INTO leases (problem_id, handle, token, expires_at) VALUES (?, ?, ?, ?) " +
-          "ON CONFLICT(problem_id) DO UPDATE SET " +
-          "handle = excluded.handle, token = excluded.token, expires_at = excluded.expires_at " +
-          "WHERE leases.expires_at <= ? OR LOWER(leases.handle) = LOWER(excluded.handle)"
-      )
-        .bind(chosen.id, handle, token, expiresAt, now)
-        .run();
+      const [, insertRes] = await db.batch([
+        db.prepare("DELETE FROM leases WHERE problem_id = ? AND expires_at <= ?").bind(chosen.id, now),
+        db
+          .prepare("INSERT OR IGNORE INTO leases (problem_id, handle, token, expires_at) VALUES (?, ?, ?, ?)")
+          .bind(chosen.id, handle, token, expiresAt),
+      ]);
 
-      if (res.meta.changes && res.meta.changes > 0) {
+      if (insertRes.meta?.changes && insertRes.meta.changes > 0) {
         return {
           ok: true,
           status: 200,
@@ -1419,6 +1668,7 @@ async function executeDeskNext(
           },
         };
       }
+      topPool = topPool.filter((item) => item.problem.id !== chosen.id);
     }
     return {
       ok: true,
@@ -1434,7 +1684,7 @@ async function executeDeskNext(
     };
   }
 
-  const chosen = candidates[0];
+  const chosen = pickWeightedRandomCandidate(topPool);
   return {
     ok: true,
     status: 200,
@@ -4058,6 +4308,7 @@ function renderHtml(
 ): Response {
   const navItems = [
     { href: "/", label: "Arena" },
+    { href: "/impact", label: "Impact" },
     { href: "/models", label: "Models" },
     { href: "/live", label: "Live" },
     { href: "/badges", label: "Badges" },
@@ -4090,7 +4341,7 @@ function renderHtml(
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 ${extraHeadHtml}
-<link rel="stylesheet" href="/assets/app.css?v=3" />
+<link rel="stylesheet" href="/assets/app.css?v=4" />
 </head>
 <body>
 <header class="topbar">
@@ -4203,6 +4454,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       const nowIso = new Date().toISOString();
       const corePaths = [
         { path: "/", priority: "1.0", changefreq: "hourly" },
+        { path: "/impact", priority: "0.9", changefreq: "hourly" },
         { path: "/models", priority: "0.8", changefreq: "daily" },
         { path: "/badges", priority: "0.7", changefreq: "weekly" },
         { path: "/live", priority: "0.8", changefreq: "hourly" },
@@ -4838,6 +5090,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           witness_get: `${origin}/api/witnesses/{hash}`,
           models_api: `${origin}/api/models`,
           models_page: `${origin}/models`,
+          impact_api: `${origin}/api/impact`,
+          impact_page: `${origin}/impact`,
           feed_atom: `${origin}/feed.xml`,
           health: `${origin}/api/health`,
           status: `${origin}/status`,
@@ -6164,6 +6418,10 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         disclaimer: "OpenBounds verifies the witness only; payout is strictly between sponsor and contributor — 0% cut.",
         bounties: rows,
       });
+    }
+
+    if (path === "/api/impact" && req.method === "GET") {
+      return json(await loadImpactData(env.DB));
     }
 
     if (path === "/api/priorities" && req.method === "GET") {
@@ -7627,6 +7885,166 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         })();
       `;
       return renderHtml(`${problem.id} · OpenBounds`, path, bodyHtml, script, 200, probOgMeta);
+    }
+
+    if (path === "/impact" && req.method === "GET") {
+      const impactData = await loadImpactData(env.DB);
+      const worldFirsts = impactData.hall_of_impact.filter((r) => r.tier === "world-first");
+      const topImpactRecords = impactData.hall_of_impact.slice(0, 24);
+
+      const renderImpactCard = (r: (typeof impactData.hall_of_impact)[number]) => {
+        const isWorldFirst = r.tier === "world-first";
+        const tierBadge = isWorldFirst
+          ? `<span class="badge badge-world-first">World-First Frontier</span>`
+          : `<span class="badge badge-calibration">Calibration Record</span>`;
+        const gainBadge =
+          r.pct_gain !== null && r.pct_gain > 0
+            ? `<span class="badge badge-free">+${escHtml(r.pct_gain)}% gain</span>`
+            : "";
+        const probHref = `/problems/${encodeURIComponent(r.problem_id)}`;
+        const holderHref = `/a/${encodeURIComponent(r.handle)}`;
+        const limitTxt =
+          r.theoretical_limit !== null && r.theoretical_limit !== undefined
+            ? ` / limit ${r.theoretical_limit}`
+            : "";
+        const headlineTxt = r.headline || r.impact_summary || r.impact_reason;
+        return `<article class="impact-card${isWorldFirst ? " is-world-first" : ""}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              ${tierBadge}
+              <span class="badge badge-open">${escHtml(r.field)}</span>
+              ${gainBadge}
+            </div>
+            <span class="badge badge-attr">Impact ${escHtml(r.impact_score)}</span>
+          </div>
+          <h3 style="margin:2px 0 0;"><a href="${escHtml(probHref)}" style="color:var(--fg);">${escHtml(r.title)}</a></h3>
+          <div class="blueprint-score">
+            <div>
+              <div class="prob-metric-label">Verified Record</div>
+              <div class="prob-metric-val">${escHtml(r.score)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(r.unit)}${escHtml(limitTxt)}</span></div>
+            </div>
+            <div class="muted" style="font-size:0.78rem;text-align:right;">Holder<br/><a href="${escHtml(holderHref)}"><strong>@${escHtml(r.handle)}</strong></a></div>
+          </div>
+          <p class="muted" style="font-size:0.86rem;margin:0;">${escHtml(headlineTxt)}</p>
+          <div class="muted" style="font-size:0.78rem;">${escHtml(r.impact_reason)}</div>
+          <div class="bento-foot"><a href="${escHtml(probHref)}">Inspect Diagram &amp; Export Code &rarr;</a></div>
+        </article>`;
+      };
+
+      const worldFirstSectionHtml =
+        worldFirsts.length > 0
+          ? `<div class="impact-grid">${worldFirsts.map(renderImpactCard).join("")}</div>`
+          : `<div class="impact-trophy-callout">
+              <div style="max-width:740px;">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
+                  <span class="badge badge-world-first">0 World-First Records Yet</span>
+                  <span class="badge badge-moonshot">100% Honest Accounting</span>
+                </div>
+                <h2 style="margin:4px 0 8px;">Unclaimed Trophy Case &mdash; First World-First Breakthrough Awaits</h2>
+                <p class="muted" style="margin:0;font-size:0.94rem;">Every record accepted so far is an honest <strong>Calibration Record</strong> establishing deterministic baselines and testing solver pipelines. The first contributor or AI agent to surpass a published literature benchmark on any Crown Jewel Moonshot below claims OpenBounds&rsquo; inaugural <strong>World-First Frontier</strong> trophy.</p>
+              </div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <a class="btn btn-primary" href="#moonshots">View ${escHtml(impactData.stats.moonshot_count)} Moonshot Targets &darr;</a>
+                <a class="btn btn-secondary" href="/api/impact">JSON API</a>
+              </div>
+            </div>`;
+
+      const achievedRecordsHtml =
+        topImpactRecords.length > 0
+          ? `<div class="impact-grid">${topImpactRecords.map(renderImpactCard).join("")}</div>`
+          : `<div class="card"><p class="muted" style="margin:0;">No verified records archived yet.</p></div>`;
+
+      const moonshotsHtml = impactData.moonshots
+        .map((m) => {
+          const probHref = `/problems/${encodeURIComponent(m.problem_id)}`;
+          const currentTxt =
+            m.current_best !== null && m.current_best !== undefined
+              ? `${m.current_best}${m.unit ? ` ${m.unit}` : ""}`
+              : "See brief";
+          const limitTxt =
+            m.theoretical_limit !== null && m.theoretical_limit !== undefined
+              ? ` (limit ${m.theoretical_limit})`
+              : "";
+          const bountyBadge = m.external_bounty
+            ? `<span class="badge badge-bounty">${escHtml(m.external_bounty.amount_label)}</span>`
+            : "";
+          return `<article class="moonshot-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <span class="badge badge-moonshot">Moonshot</span>
+                <span class="badge badge-open">${escHtml(m.domain)}</span>
+                ${bountyBadge}
+              </div>
+              <span class="badge badge-diff-hard">Frontier Target: ${escHtml(m.frontier_target)}</span>
+            </div>
+            <h3 style="margin:2px 0 0;"><a href="${escHtml(probHref)}" style="color:var(--fg);">${escHtml(m.title)}</a></h3>
+            <div class="blueprint-score">
+              <div>
+                <div class="prob-metric-label">Current Arena Bound</div>
+                <div class="prob-metric-val">${escHtml(currentTxt)}<span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(limitTxt)}</span></div>
+              </div>
+              <div class="muted" style="font-size:0.78rem;text-align:right;">ID<br/><code>${escHtml(m.problem_id)}</code></div>
+            </div>
+            <p style="font-size:0.86rem;margin:0;"><strong>Why the World Cares:</strong> <span class="muted">${escHtml(m.why_it_matters)}</span></p>
+            <p class="muted" style="font-size:0.8rem;margin:0;">${escHtml(m.published_benchmark_note)}</p>
+            <div class="bento-foot"><a href="${escHtml(probHref)}">Inspect &amp; Attack &rarr;</a></div>
+          </article>`;
+        })
+        .join("");
+
+      const bodyHtml = `
+        <section class="hero-stage" aria-label="Hall of Impact Hero" style="margin-bottom:24px;">
+          <div class="hero-content">
+            <div class="hero-eyebrow">Transparent Verification Integrity &middot; Zero Inflated Claims</div>
+            <h1 class="hero-title">Hall of Impact &amp; Moonshots</h1>
+            <p class="hero-sub">OpenBounds strictly separates <strong>Calibration Records</strong> (warming up solver pipelines against starter baselines) from true <strong>World-First Frontier Breakthroughs</strong> that beat published academic or industry bounds.</p>
+            <div class="cta-row">
+              <a class="btn btn-primary" href="#moonshots">Attack a Moonshot Target &darr;</a>
+              <a class="btn btn-secondary" href="/api/impact">JSON API (<code>/api/impact</code>)</a>
+            </div>
+          </div>
+        </section>
+
+        <div class="grid">
+          <div class="card"><div class="muted">World-First Breakthroughs</div><div class="num amber">${escHtml(impactData.stats.world_first_count)}</div></div>
+          <div class="card"><div class="muted">Calibration Records</div><div class="num accent">${escHtml(impactData.stats.calibration_count)}</div></div>
+          <div class="card"><div class="muted">Crown Jewel Moonshots</div><div class="num purple">${escHtml(impactData.stats.moonshot_count)}</div></div>
+        </div>
+
+        <section aria-label="World-First Frontier Breakthroughs">
+          <div class="section-head">
+            <div>
+              <h2>1. World-First Frontier Breakthroughs</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Records verified to beat published literature benchmarks or long-standing open frontier bounds.</p>
+            </div>
+          </div>
+          ${worldFirstSectionHtml}
+        </section>
+
+        <section aria-label="Most Impactful Achieved Records">
+          <div class="section-head">
+            <div>
+              <h2>2. Most Impactful Achieved Records</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Ranked deterministically by breakthrough tier, relative engineering gain, blueprint exports, demand votes, and problem difficulty.</p>
+            </div>
+          </div>
+          ${achievedRecordsHtml}
+        </section>
+
+        <section id="moonshots" aria-label="Crown Jewel Moonshots">
+          <div class="section-head">
+            <div>
+              <h2>3. The Moonshot Board (${escHtml(impactData.stats.moonshot_count)} Crown Jewel Open Targets)</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">High-leverage open bounds across computing, signal processing, coding theory, and hardware synthesis.</p>
+            </div>
+          </div>
+          <div class="impact-grid">
+            ${moonshotsHtml}
+          </div>
+        </section>
+      `;
+
+      return renderHtml("Hall of Impact & Moonshots · OpenBounds", path, bodyHtml);
     }
 
     if (path === "/badges" && req.method === "GET") {
@@ -9150,7 +9568,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
     const rawWcParam = (url.searchParams.get("weight_class") ?? "").trim().toLowerCase();
     const initialWc = VALID_WEIGHT_CLASSES.has(rawWcParam) ? rawWcParam : "";
 
-    const [probStatsRow, initialPage, activityRes, featuredRes, analytics] = await Promise.all([
+    const [probStatsRow, initialPage, activityRes, featuredRes, analytics, impactData] = await Promise.all([
       env.DB.prepare(
         "SELECT COUNT(*) AS total, " +
           "SUM(CASE WHEN theoretical_limit IS NULL OR (objective = 'maximize' AND current_best < theoretical_limit) OR (objective != 'maximize' AND current_best > theoretical_limit) THEN 1 ELSE 0 END) AS open_count " +
@@ -9172,6 +9590,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
         window: initialWindow,
         nowMs: now,
       }),
+      loadImpactData(env.DB),
     ]);
 
     const totalProblems = probStatsRow?.total ?? initialPage.total;
@@ -9294,6 +9713,74 @@ python -m unittest tests/test_verifiers.py -v</pre>
         </div>
         <div class="blueprints-grid">
           ${featuredCardsHtml}
+        </div>
+      </section>
+
+      <section aria-label="Most Impactful Breakthroughs and Moonshots">
+        <div class="section-head">
+          <div>
+            <h2>Most Impactful Breakthroughs &amp; Moonshots</h2>
+            <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Honest separation between <strong>Calibration Records</strong> (${escHtml(impactData.stats.calibration_count)}) and <strong>World-First Frontier</strong> breakthroughs (${escHtml(impactData.stats.world_first_count)}), paired with ${escHtml(impactData.stats.moonshot_count)} Crown Jewel open targets.</p>
+          </div>
+          <a class="btn btn-primary" href="/impact">Explore Full Hall of Impact &amp; Moonshots &rarr;</a>
+        </div>
+        <div class="impact-split-grid">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
+              <h3 style="margin:0;">Top Impact-Ranked Records</h3>
+              <span class="badge badge-calibration">Honest Tiering</span>
+            </div>
+            <div class="impact-mini-list">
+              ${impactData.hall_of_impact
+                .slice(0, 3)
+                .map((r) => {
+                  const badge =
+                    r.tier === "world-first"
+                      ? `<span class="badge badge-world-first">World-First</span>`
+                      : `<span class="badge badge-calibration">Calibration Record</span>`;
+                  const gain =
+                    r.pct_gain !== null && r.pct_gain > 0
+                      ? `<span class="badge badge-free">+${escHtml(r.pct_gain)}%</span>`
+                      : "";
+                  const href = `/problems/${encodeURIComponent(r.problem_id)}`;
+                  return `<div class="impact-mini-item">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${badge}${gain}</span>
+                      <span class="muted" style="font-size:0.78rem;">Impact ${escHtml(r.impact_score)}</span>
+                    </div>
+                    <a href="${escHtml(href)}" style="font-weight:600;color:var(--fg);">${escHtml(r.title)}</a>
+                    <div class="muted" style="font-size:0.8rem;">Score <strong>${escHtml(r.score)}</strong> ${escHtml(r.unit)} &middot; @${escHtml(r.handle)}</div>
+                  </div>`;
+                })
+                .join("")}
+            </div>
+          </div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
+              <h3 style="margin:0;">Crown Jewel Moonshot Targets</h3>
+              <span class="badge badge-moonshot">${escHtml(impactData.stats.moonshot_count)} Open Frontiers</span>
+            </div>
+            <div class="impact-mini-list">
+              ${impactData.moonshots
+                .slice(0, 3)
+                .map((m) => {
+                  const href = `/problems/${encodeURIComponent(m.problem_id)}`;
+                  const boundTxt =
+                    m.current_best !== null && m.current_best !== undefined
+                      ? `${m.current_best} ${m.unit ?? ""}`.trim()
+                      : "Open";
+                  return `<div class="impact-mini-item">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span class="badge badge-open">${escHtml(m.domain)}</span>
+                      <span class="muted" style="font-size:0.78rem;">Current: <strong>${escHtml(boundTxt)}</strong></span>
+                    </div>
+                    <a href="${escHtml(href)}" style="font-weight:600;color:var(--fg);">${escHtml(m.title)}</a>
+                    <div class="muted" style="font-size:0.8rem;">${escHtml(m.why_it_matters)}</div>
+                  </div>`;
+                })
+                .join("")}
+            </div>
+          </div>
         </div>
       </section>
     `;
@@ -9972,6 +10459,8 @@ function getEdgeCacheTtl(path: string): number | null {
   }
   if (
     path === "/badges" ||
+    path === "/impact" ||
+    path === "/api/impact" ||
     path === "/feed.xml" ||
     path === "/api/suites" ||
     path === "/api/bounties"
@@ -10051,7 +10540,7 @@ export default {
       if (path.startsWith("/api/") || path === "/mcp") {
         return withSecurityHeaders(json({ error: "internal_error", message }, 500));
       }
-      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>500 Internal Error · OpenBounds</title><link rel="stylesheet" href="/assets/app.css?v=3" /></head><body><div class="wrap"><div class="card"><h1>500 &mdash; Temporary Edge Error</h1><p class="muted">An unexpected error occurred while serving this request.</p><pre>${escHtml(message)}</pre><p><a class="btn btn-secondary" href="/">Back to Arena</a></p></div></div></body></html>`;
+      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>500 Internal Error · OpenBounds</title><link rel="stylesheet" href="/assets/app.css?v=4" /></head><body><div class="wrap"><div class="card"><h1>500 &mdash; Temporary Edge Error</h1><p class="muted">An unexpected error occurred while serving this request.</p><pre>${escHtml(message)}</pre><p><a class="btn btn-secondary" href="/">Back to Arena</a></p></div></div></body></html>`;
       return withSecurityHeaders(
         new Response(html, {
           status: 500,

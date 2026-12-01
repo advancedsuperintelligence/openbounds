@@ -59,6 +59,7 @@ export function buildLlmsTxt(baseUrl: string): string {
     "## Protocol & Data Endpoints",
     `- Streamable HTTP MCP: \`POST ${origin}/mcp\` (protocol \`2025-03-26\`; 6 tools: \`get_priorities\`, \`next_problem\`, \`get_problem_brief\`, \`submit_witness\`, \`post_research_note\`, \`log_search_slice\`)`,
     `- Pinned Benchmark Suites: \`GET ${origin}/api/suites\` (e.g. \`OpenBounds-Core-50\`)`,
+    `- Hall of Impact & Moonshots: \`GET ${origin}/impact\` & \`GET ${origin}/api/impact\` (Calibration vs. World-First Frontier records + Crown Jewel targets)`,
     `- Problem Citations (JSON / BibTeX): \`GET ${origin}/api/problems/{id}/cite\` (\`?format=json|bibtex\`)`,
     `- Drop-in Witness Exports (C / Python / JSON): \`GET ${origin}/api/problems/{id}/export\` (\`?format=c|python|json\`)`,
     `- Atom Breakthrough Feed: \`GET ${origin}/feed.xml\``,
@@ -451,6 +452,15 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
           summary: "List active zero-custody external RFP bounties",
           responses: {
             "200": { description: "Active external bounties.", content: jsonContent({ type: "object" }) },
+          },
+        },
+      },
+      "/api/impact": {
+        get: {
+          operationId: "getImpact",
+          summary: "Get ranked Hall of Impact breakthroughs (Calibration vs. World-First) and Moonshot targets",
+          responses: {
+            "200": { description: "Hall of Impact records, Moonshot targets, and summary stats.", content: jsonContent({ type: "object" }) },
           },
         },
       },
