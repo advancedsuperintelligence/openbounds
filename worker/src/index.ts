@@ -5496,7 +5496,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
       return json({
         name: "OpenBounds",
         description:
-          "Evidence-Backed Engineering Blueprints & Combinatorial Frontiers — 12 primary-source cited open frontiers and 12 proven solved benchmarks with deterministic verification, atomic desk leases, search-space slice certificates, and Witness Lineage royalties.",
+          `Evidence-Backed Engineering Blueprints & Combinatorial Frontiers — ${REVIEWED_FRONTIER_IDS.length} primary-source cited open frontiers and ${REVIEWED_SOLVED_IDS.length} proven solved benchmarks with deterministic verification, atomic desk leases, search-space slice certificates, and Witness Lineage royalties.`,
         repo: `https://github.com/${env.GITHUB_REPO || "advancedsuperintelligence/openbounds"}`,
         maintainer: "@advancedsuperintelligence",
         endpoints: {
@@ -8664,7 +8664,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           <div class="section-head">
             <div>
               <h2>1. Candidate Advances (Pending Independent Review)</h2>
-              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Witnesses verified to strictly beat audited primary-source literature bounds on the 12 Open Frontiers.</p>
+              <p class="muted" style="margin:4px 0 0;font-size:0.94rem;">Witnesses verified to strictly beat audited primary-source literature bounds on the ${REVIEWED_FRONTIER_IDS.length} Open Frontiers.</p>
             </div>
           </div>
           ${candidateAdvanceSectionHtml}

@@ -42,9 +42,10 @@ class PrelaunchGatesTests(unittest.TestCase):
             """
         )
         assert isinstance(data, dict)
-        self.assertEqual(data["allCount"], 24)
-        self.assertEqual(len(data["frontierIds"]), 12)
+        self.assertGreaterEqual(len(data["frontierIds"]), 80)
+        self.assertEqual(len(data["frontierIds"]), 104)
         self.assertEqual(len(data["solvedIds"]), 12)
+        self.assertEqual(data["allCount"], len(data["frontierIds"]) + len(data["solvedIds"]))
         self.assertEqual(set(data["frontierIds"]) & set(data["solvedIds"]), set())
 
         for pid, entry in data["entries"]:

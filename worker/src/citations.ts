@@ -1,4 +1,10 @@
-import { classifyFrontierStatus, frontierStatusLabel, getReviewedEntry } from "./literature";
+import {
+  REVIEWED_FRONTIER_IDS,
+  REVIEWED_SOLVED_IDS,
+  classifyFrontierStatus,
+  frontierStatusLabel,
+  getReviewedEntry,
+} from "./literature";
 
 export interface CitationProblemInput {
   id: string;
@@ -121,17 +127,20 @@ export function buildBenchmarkCitation(baseUrl: string): CitationResult {
   const canonicalUrl = `${origin}/models`;
   const year = String(new Date().getUTCFullYear());
 
+  const frontierCount = REVIEWED_FRONTIER_IDS.length;
+  const solvedCount = REVIEWED_SOLVED_IDS.length;
+
   const bibtex = [
     `@misc{openbounds_frontier_benchmark_${year},`,
     `  author = {{OpenBounds Contributors (@advancedsuperintelligence)}},`,
     `  title = {OpenBounds Curated Frontier & Solved Archive: Deterministic Combinatorial Verification},`,
     `  year = {${year}},`,
     `  howpublished = {\\url{${canonicalUrl}}},`,
-    `  note = {12 primary-source cited open frontiers and 12 proven solved benchmarks under deterministic edge verification; CC0-1.0 Public Domain (attribution optional)},`,
+    `  note = {${frontierCount} primary-source cited open frontiers and ${solvedCount} proven solved benchmarks under deterministic edge verification; CC0-1.0 Public Domain (attribution optional)},`,
     `}`,
   ].join("\n");
 
-  const text = `OpenBounds Contributors (@advancedsuperintelligence) (${year}). "OpenBounds Curated Frontier & Solved Archive: Deterministic Combinatorial Verification" (12 Cited Open Frontiers, 12 Proven Solved Benchmarks). ${canonicalUrl}. Dedicated to CC0-1.0 Public Domain (citation optional).`;
+  const text = `OpenBounds Contributors (@advancedsuperintelligence) (${year}). "OpenBounds Curated Frontier & Solved Archive: Deterministic Combinatorial Verification" (${frontierCount} Cited Open Frontiers, ${solvedCount} Proven Solved Benchmarks). ${canonicalUrl}. Dedicated to CC0-1.0 Public Domain (citation optional).`;
 
   return {
     bibtex,

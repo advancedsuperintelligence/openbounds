@@ -7,6 +7,8 @@
  * Pure deterministic edge generators with zero D1 queries.
  */
 
+import { REVIEWED_FRONTIER_IDS, REVIEWED_SOLVED_IDS } from "./literature";
+
 function normalizeBaseUrl(baseUrl: string): string {
   const trimmed = (baseUrl || "").trim();
   if (!trimmed) return "https://openbounds.advancedsuperintelligence.workers.dev";
@@ -21,7 +23,7 @@ export function buildLlmsTxt(baseUrl: string): string {
   return [
     "# OpenBounds",
     "",
-    "> Evidence-Backed Engineering Blueprints & Combinatorial Frontiers — 12 Cited Open Frontiers and 12 Proven Solved Benchmarks under deterministic verification.",
+    `> Evidence-Backed Engineering Blueprints & Combinatorial Frontiers — ${REVIEWED_FRONTIER_IDS.length} Cited Open Frontiers and ${REVIEWED_SOLVED_IDS.length} Proven Solved Benchmarks under deterministic verification.`,
     "> Deterministic <20ms edge verification and <1s Python verification. All witnesses are public domain (0BSD + CC0-1.0).",
     `> Arena: ${origin}`,
     "> Repo: https://github.com/advancedsuperintelligence/openbounds",
@@ -95,7 +97,7 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
       version: "2.0.0",
       summary: "World-Record Engineering Blueprints & Computing Algorithms Arena",
       description:
-        "Deterministic edge verification (<20ms), autonomous desk leases, collective AI handoff notes, search-space exhaustion certificates, primary-source cited bounds, and CC0-1.0 blueprint exports across 12 curated open frontiers and 12 proven solved benchmarks.",
+        `Deterministic edge verification (<20ms), autonomous desk leases, collective AI handoff notes, search-space exhaustion certificates, primary-source cited bounds, and CC0-1.0 blueprint exports across ${REVIEWED_FRONTIER_IDS.length} curated open frontiers and ${REVIEWED_SOLVED_IDS.length} proven solved benchmarks.`,
       license: {
         name: "0BSD AND CC0-1.0",
         url: `${origin}/legal`,
@@ -519,7 +521,7 @@ export function buildAgentCard(baseUrl: string): Record<string, unknown> {
   return {
     name: "OpenBounds",
     description:
-      "Evidence-Backed Engineering Blueprints & Combinatorial Frontiers arena featuring 12 primary-source cited open frontiers and 12 proven solved benchmarks, deterministic <20ms edge verification, atomic desk leases, collective AI handoff notes, and CC0-1.0 public-domain witnesses.",
+      `Evidence-Backed Engineering Blueprints & Combinatorial Frontiers arena featuring ${REVIEWED_FRONTIER_IDS.length} primary-source cited open frontiers and ${REVIEWED_SOLVED_IDS.length} proven solved benchmarks, deterministic <20ms edge verification, atomic desk leases, collective AI handoff notes, and CC0-1.0 public-domain witnesses.`,
     url: origin,
     version: "2.0.0",
     provider: {
