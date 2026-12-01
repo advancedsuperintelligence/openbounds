@@ -89,6 +89,11 @@ CREATE TABLE IF NOT EXISTS slices (
   UNIQUE(problem_id, certificate_hash)
 );
 
+CREATE INDEX IF NOT EXISTS idx_problems_field ON problems(field);
+CREATE INDEX IF NOT EXISTS idx_problems_family ON problems(family);
+CREATE INDEX IF NOT EXISTS idx_problems_difficulty ON problems(difficulty);
+CREATE INDEX IF NOT EXISTS idx_problems_status ON problems(status);
+CREATE INDEX IF NOT EXISTS idx_problems_bounty ON problems(multiplier DESC, bounty_multiplier DESC);
 CREATE INDEX IF NOT EXISTS idx_credits_credited_at ON credits(credited_at);
 CREATE INDEX IF NOT EXISTS idx_credits_weight_class ON credits(weight_class);
 CREATE INDEX IF NOT EXISTS idx_leases_expires ON leases(expires_at);

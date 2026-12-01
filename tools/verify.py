@@ -14,6 +14,8 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 HANDLE_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 META_DISALLOWED_RE = re.compile(r"[^A-Za-z0-9._:/ -]")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -145,6 +147,18 @@ def load_verifier(problem_id: str):
     return mod.verify
 
 
+def load_family_verifier(verifier_name: str):
+    if not re.fullmatch(r"[a-z0-9_]+", verifier_name):
+        raise ValueError(f"Invalid family verifier name: {verifier_name!r}")
+    vpath = os.path.join(ROOT, "verifiers", f"{verifier_name}.py")
+    if not os.path.exists(vpath):
+        raise FileNotFoundError(f"Family verifier not found: {vpath}")
+    spec = importlib.util.spec_from_file_location(f"verifiers.{verifier_name}", vpath)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.verify
+
+
 def compute_points(
     problem: dict,
     score: int,
@@ -188,11 +202,18 @@ def verify_submission(sub_path: str, allow_tie: bool = False, allow_near_miss: b
 
     catalog = load_catalog()
     prob = next((p for p in catalog["problems"] if p["id"] == problem_id), None)
-    if prob is None:
-        return {"ok": False, "reason": f"unknown problem_id: {problem_id}"}
+    if prob is not None:
+        verify_fn = load_verifier(problem_id)
+        ok, score, msg = verify_fn(witness)
+    else:
+        from tools.generate_frontier_sql import resolve_frontier_problem
 
-    verify_fn = load_verifier(problem_id)
-    ok, score, msg = verify_fn(witness)
+        prob = resolve_frontier_problem(problem_id)
+        if prob is None:
+            return {"ok": False, "reason": f"unknown problem_id: {problem_id}"}
+        verify_fn = load_family_verifier(prob["verifier"])
+        ok, score, msg = verify_fn(witness, prob["params"])
+
     if not ok:
         return {"ok": False, "problem_id": problem_id, "handle": handle, "reason": msg}
 

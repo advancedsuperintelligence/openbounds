@@ -1,15 +1,20 @@
 import {
+  BADGE_CATALOG,
+  BADGE_CATEGORIES,
   Badge,
+  BadgeTier,
   DigestCardData,
   LEAGUE_COLORS,
   LeagueTier,
   ProfileCardData,
+  UserBadgeStats,
   computeDailyStreak,
   computeUserBadges,
   escHtml,
   renderBadgeSvg,
   renderDigestCardSvg,
   renderLogoSvg,
+  renderMedallionSvg,
   renderMiniBadgeSvg,
   renderProfileCardSvg,
   sortBadgesByTier,
@@ -87,6 +92,8 @@ interface CreditRow {
   problem_title?: string | null;
   unit?: string | null;
   objective?: string | null;
+  problem_current_best?: number | null;
+  problem_near_miss_k?: number | null;
 }
 
 interface AssistRow {
@@ -644,6 +651,21 @@ interface UserAccumulator {
   architectCredits: number;
   underdogCredits: number;
   sprintCredits: number;
+  maxSinglePrDelta: number;
+  firstBloods: number;
+  frontierLegendRecords: number;
+  bountyCredits: number;
+  nearMisses: number;
+  totalWitnesses: number;
+  signalCredits: number;
+  codeCredits: number;
+  arrayCredits: number;
+  rulerCredits: number;
+  ramseyCredits: number;
+  notesCount: number;
+  hybridCredits: number;
+  foundingCredits: number;
+  activeWeeks: Set<string>;
   fields: Set<string>;
   timestamps: string[];
   agent: string | null;
@@ -678,6 +700,21 @@ function getOrCreateAcc(map: Map<string, UserAccumulator>, rawHandle: string): U
       architectCredits: 0,
       underdogCredits: 0,
       sprintCredits: 0,
+      maxSinglePrDelta: 0,
+      firstBloods: 0,
+      frontierLegendRecords: 0,
+      bountyCredits: 0,
+      nearMisses: 0,
+      totalWitnesses: 0,
+      signalCredits: 0,
+      codeCredits: 0,
+      arrayCredits: 0,
+      rulerCredits: 0,
+      ramseyCredits: 0,
+      notesCount: 0,
+      hybridCredits: 0,
+      foundingCredits: 0,
+      activeWeeks: new Set<string>(),
       fields: new Set<string>(),
       timestamps: [],
       agent: null,
@@ -696,7 +733,112 @@ function trackTimestamp(acc: UserAccumulator, iso: string | null | undefined): n
   acc.timestamps.push(iso);
   if (!acc.lastAt || iso > acc.lastAt) acc.lastAt = iso;
   const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? ms : null;
+  if (Number.isFinite(ms)) {
+    const d = new Date(ms);
+    const daysSinceMon = (d.getUTCDay() + 6) % 7;
+    const wkStart = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - daysSinceMon));
+    acc.activeWeeks.add(wkStart.toISOString().slice(0, 10));
+    return ms;
+  }
+  return null;
+}
+
+function toUserBadgeStats(
+  acc: UserAccumulator,
+  streakDays: number,
+  leagueChampionCount: number
+): UserBadgeStats {
+  return {
+    records: acc.records,
+    streakDays,
+    distinctFields: acc.fields.size,
+    slices: acc.slices,
+    assists: acc.assists,
+    underdogCredits: acc.underdogCredits,
+    curatorCredits: acc.curatorCredits,
+    sprintCredits: acc.sprintCredits,
+    architectCredits: acc.architectCredits,
+    maxSinglePrDelta: acc.maxSinglePrDelta,
+    firstBloods: acc.firstBloods,
+    frontierLegendRecords: acc.frontierLegendRecords,
+    bountyCredits: acc.bountyCredits,
+    nearMisses: acc.nearMisses,
+    totalWitnesses: acc.totalWitnesses,
+    signalCredits: acc.signalCredits,
+    codeCredits: acc.codeCredits,
+    arrayCredits: acc.arrayCredits,
+    rulerCredits: acc.rulerCredits,
+    ramseyCredits: acc.ramseyCredits,
+    notesCount: acc.notesCount,
+    hybridCredits: acc.hybridCredits,
+    leagueChampionCount,
+    foundingCredits: acc.foundingCredits,
+  };
+}
+
+function toTopBadges(badges: Badge[]): Array<{ id: string; name: string; tier: string; value: number; icon: string }> {
+  const earned = sortBadgesByTier(badges.filter((b) => b.earned));
+  return earned.slice(0, 3).map((b) => ({
+    id: b.id,
+    name: b.name,
+    tier: b.tier ?? "bronze",
+    value: b.value,
+    icon: b.icon,
+  }));
+}
+
+function isNearLimitScore(
+  score: number,
+  objective: string | null | undefined,
+  theoreticalLimit: number | null | undefined
+): boolean {
+  if (theoreticalLimit === null || theoreticalLimit === undefined || theoreticalLimit <= 0) return false;
+  if (objective === "maximize") return score >= theoreticalLimit * 0.85;
+  return score > 0 && theoreticalLimit / score >= 0.85;
+}
+
+function applyDomainCreditCount(acc: UserAccumulator, problemId: string, family: string | null | undefined): void {
+  const fam = (family ?? "").trim().toLowerCase();
+  const pid = problemId.toLowerCase();
+  if (fam === "labs" || fam === "radar" || fam === "5g" || pid.startsWith("labs-")) {
+    acc.signalCredits += 1;
+  }
+  if (
+    fam === "constant-weight-code" ||
+    fam === "binary-code" ||
+    fam === "dts" ||
+    pid.startsWith("cwcode-") ||
+    pid.startsWith("bincode-") ||
+    pid.startsWith("dts-")
+  ) {
+    acc.codeCredits += 1;
+  }
+  if (fam === "covering-array" || pid.startsWith("ca-")) {
+    acc.arrayCredits += 1;
+  }
+  if (
+    fam === "golomb" ||
+    fam === "sidon" ||
+    fam === "b3" ||
+    fam === "b3-set" ||
+    pid.startsWith("golomb-") ||
+    pid.startsWith("sidon-") ||
+    pid.startsWith("b3-")
+  ) {
+    acc.rulerCredits += 1;
+  }
+  if (
+    fam === "ramsey" ||
+    fam === "schur" ||
+    fam === "capset" ||
+    fam === "apfree" ||
+    pid.startsWith("ramsey-") ||
+    pid.startsWith("schur-") ||
+    pid.startsWith("capset-") ||
+    pid.startsWith("apfree-")
+  ) {
+    acc.ramseyCredits += 1;
+  }
 }
 
 function buildEntriesFromMap(
@@ -709,26 +851,17 @@ function buildEntriesFromMap(
   for (const acc of map.values()) {
     const streakDays = computeDailyStreak(acc.timestamps, nowMs);
     const activeScore = acc.rolling30dPoints + streakDays * 3;
-    const badges = computeUserBadges({
-      records: acc.records,
-      streakDays,
-      distinctFields: acc.fields.size,
-      slices: acc.slices,
-      assists: acc.assists,
-      underdogCredits: acc.underdogCredits,
-      curatorCredits: acc.curatorCredits,
-      sprintCredits: acc.sprintCredits,
-      architectCredits: acc.architectCredits,
-    });
-    const earned = sortBadgesByTier(badges.filter((b) => b.earned));
-    const topBadges = earned.slice(0, 3).map((b) => ({
-      id: b.id,
-      name: b.name,
-      tier: b.tier ?? "bronze",
-      value: b.value,
-      icon: b.icon,
-    }));
     const key = acc.handle.toLowerCase();
+    const league = leagueByHandle?.get(key) ?? "Bronze";
+    const leagueChampCount =
+      league === "Grandmaster"
+        ? Math.max(2, acc.activeWeeks.size)
+        : league === "Gold"
+          ? Math.max(1, acc.activeWeeks.size)
+          : 0;
+    const badges = computeUserBadges(toUserBadgeStats(acc, streakDays, leagueChampCount));
+    const earned = badges.filter((b) => b.earned);
+    const topBadges = toTopBadges(badges);
     entries.push({
       rank: 0,
       handle: acc.handle,
@@ -755,7 +888,7 @@ function buildEntriesFromMap(
       badge_count: earned.length,
       badges,
       top_badges: topBadges,
-      league: leagueByHandle?.get(key) ?? "Bronze",
+      league,
       weight_class: acc.weightClass,
       agent: acc.agent,
       model: acc.model,
@@ -765,6 +898,19 @@ function buildEntriesFromMap(
   }
   void thirtyDaysAgoMs;
   return entries;
+}
+
+interface JoinedCreditAnalyticsRow extends CreditRow {
+  p_field: string | null;
+  p_family: string | null;
+  p_sprint_until: string | null;
+  p_multiplier: number | null;
+  p_bounty_multiplier: number | null;
+  p_status: string | null;
+  p_objective: string | null;
+  p_theoretical_limit: number | null;
+  p_current_best: number | null;
+  p_near_miss_k: number | null;
 }
 
 async function loadArenaAnalytics(
@@ -793,19 +939,17 @@ async function loadArenaAnalytics(
   const thirtyDaysAgoMs = nowMs - 30 * DAY_MS;
   const { weekStartMs, weekStartIso, weekEndIso } = getUtcWeekBounds(nowMs);
 
-  const [probsRes, creditsRes, assistsRes, slicesRes, feedbackRes] = await Promise.all([
-    db.prepare("SELECT id, field, sprint_until, multiplier FROM problems").all<{
-      id: string;
-      field: string;
-      sprint_until: string | null;
-      multiplier: number | null;
-    }>(),
+  const [creditsRes, assistsRes, slicesRes, notesRes, feedbackRes] = await Promise.all([
     db
       .prepare(
-        "SELECT pr, problem_id, handle, score, delta, is_record, points, witness_hash, credited_at, credit_type, agent, model, solver, weight_class, strategy, inspired_by " +
-          "FROM credits ORDER BY credited_at DESC, pr DESC"
+        "SELECT c.pr, c.problem_id, c.handle, c.score, c.delta, c.is_record, c.points, c.witness_hash, c.credited_at, " +
+          "c.credit_type, c.agent, c.model, c.solver, c.weight_class, c.strategy, c.inspired_by, " +
+          "p.field AS p_field, p.family AS p_family, p.sprint_until AS p_sprint_until, p.multiplier AS p_multiplier, " +
+          "p.bounty_multiplier AS p_bounty_multiplier, p.status AS p_status, p.objective AS p_objective, " +
+          "p.theoretical_limit AS p_theoretical_limit, p.current_best AS p_current_best, p.near_miss_k AS p_near_miss_k " +
+          "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id ORDER BY c.credited_at DESC, c.pr DESC"
       )
-      .all<CreditRow>(),
+      .all<JoinedCreditAnalyticsRow>(),
     db
       .prepare(
         "SELECT id, pr, problem_id, beneficiary_handle, from_handle, points, created_at FROM assists ORDER BY created_at DESC, id DESC"
@@ -818,13 +962,24 @@ async function loadArenaAnalytics(
       )
       .all<SliceRow>(),
     db
+      .prepare("SELECT handle, created_at FROM notes")
+      .all<{ handle: string; created_at: string }>(),
+    db
       .prepare(
         "SELECT id, handle, status, awarded_points, created_at FROM feedback WHERE handle IS NOT NULL AND awarded_points > 0 ORDER BY created_at DESC, id DESC"
       )
       .all<{ id: number; handle: string | null; status: string; awarded_points: number; created_at: string }>(),
   ]);
 
-  const probMap = new Map(probsRes.results.map((p) => [p.id, p]));
+  // Identify the first-ever record PR per problem (iterate oldest-to-newest)
+  const firstBloodPrByProblem = new Map<string, number>();
+  for (let i = creditsRes.results.length - 1; i >= 0; i--) {
+    const c = creditsRes.results[i];
+    if (resolveCreditType(c.credit_type, c.is_record) === "record" && !firstBloodPrByProblem.has(c.problem_id)) {
+      firstBloodPrByProblem.set(c.problem_id, c.pr);
+    }
+  }
+
   const globalMap = new Map<string, UserAccumulator>();
   const filteredMap = weightFilter ? new Map<string, UserAccumulator>() : null;
 
@@ -832,7 +987,7 @@ async function loadArenaAnalytics(
   let totalRecords = 0;
   let architectAwards = 0;
 
-  const applyCredit = (targetMap: Map<string, UserAccumulator>, c: CreditRow) => {
+  const applyCredit = (targetMap: Map<string, UserAccumulator>, c: JoinedCreditAnalyticsRow) => {
     const acc = getOrCreateAcc(targetMap, c.handle);
     const pts = c.points || 0;
     const ms = trackTimestamp(acc, c.credited_at);
@@ -842,27 +997,61 @@ async function loadArenaAnalytics(
     if (ms !== null && ms >= thirtyDaysAgoMs) acc.rolling30dPoints += pts;
     if (ms !== null && ms >= weekStartMs) acc.weeklyPoints += pts;
 
+    if ((c.delta || 0) > acc.maxSinglePrDelta) {
+      acc.maxSinglePrDelta = c.delta || 0;
+    }
+    if (c.pr > 0 && c.pr <= 100) {
+      acc.foundingCredits += 1;
+    }
+
     const kind = resolveCreditType(c.credit_type, c.is_record);
     if (kind === "record") {
       acc.records += 1;
       acc.recordPoints += pts;
+      acc.totalWitnesses += 1;
+      if (firstBloodPrByProblem.get(c.problem_id) === c.pr) {
+        acc.firstBloods += 1;
+      }
+      if (
+        isHallOfFame({ status: c.p_status }) ||
+        isNearLimitScore(c.score, c.p_objective, c.p_theoretical_limit)
+      ) {
+        acc.frontierLegendRecords += 1;
+      }
     } else if (kind === "curator") {
       acc.curatorCredits += 1;
       acc.curatorPoints += pts;
     } else {
       acc.tieCredits += 1;
       acc.tiePoints += pts;
+      acc.totalWitnesses += 1;
+      acc.nearMisses += 1;
     }
 
-    const prob = probMap.get(c.problem_id);
-    if (prob) {
-      acc.fields.add(prob.field);
-      if (isCreditOnSprint(c, prob)) acc.sprintCredits += 1;
+    if (kind === "record" && c.p_current_best !== null && c.p_current_best !== undefined) {
+      const k = c.p_near_miss_k ?? 3;
+      if (Math.abs(c.p_current_best - c.score) <= k) {
+        acc.nearMisses += 1;
+      }
     }
+
+    if (c.p_field) {
+      acc.fields.add(c.p_field);
+      if (isCreditOnSprint(c, { sprint_until: c.p_sprint_until, multiplier: c.p_multiplier })) {
+        acc.sprintCredits += 1;
+      }
+      if (effectiveBountyMultiplier({ bounty_multiplier: c.p_bounty_multiplier }) > 1) {
+        acc.bountyCredits += 1;
+      }
+    }
+    applyDomainCreditCount(acc, c.problem_id, c.p_family);
 
     const wc = c.weight_class ? c.weight_class.trim().toLowerCase() : null;
     if (wc === "flash" || wc === "local-open-weight") {
       acc.underdogCredits += 1;
+    }
+    if (wc === "hybrid-sat" || Boolean(c.solver && c.solver.trim())) {
+      acc.hybridCredits += 1;
     }
     if (!acc.agent && c.agent) acc.agent = c.agent;
     if (!acc.model && c.model) acc.model = c.model;
@@ -905,6 +1094,17 @@ async function loadArenaAnalytics(
     if (!acc.solver && s.solver) acc.solver = s.solver;
   }
 
+  for (const n of notesRes.results) {
+    if (!n.handle || !HANDLE_RE.test(n.handle)) continue;
+    const existing = globalMap.get(n.handle.toLowerCase());
+    if (existing) {
+      existing.notesCount += 1;
+    } else {
+      const acc = getOrCreateAcc(globalMap, n.handle);
+      acc.notesCount += 1;
+    }
+  }
+
   for (const f of feedbackRes.results) {
     if (!isArchitectFeedback(f) || !f.handle) continue;
     const pts = f.awarded_points || 0;
@@ -933,7 +1133,17 @@ async function loadArenaAnalytics(
     const tier = leagueTierForIndex(idx);
     entry.league = tier;
     entry.rank = idx + 1;
-    leagueByHandle.set(entry.handle.toLowerCase(), tier);
+    const key = entry.handle.toLowerCase();
+    leagueByHandle.set(key, tier);
+
+    // Recompute badges now that Gold / Grandmaster league tier is resolved
+    const acc = globalMap.get(key);
+    if (acc && (tier === "Grandmaster" || tier === "Gold")) {
+      const leagueChampCount = tier === "Grandmaster" ? Math.max(2, acc.activeWeeks.size) : Math.max(1, acc.activeWeeks.size);
+      entry.badges = computeUserBadges(toUserBadgeStats(acc, entry.streak_days, leagueChampCount));
+      entry.badge_count = entry.badges.filter((b) => b.earned).length;
+      entry.top_badges = toTopBadges(entry.badges);
+    }
   });
 
   // Build Weekly League cohorts (top 20 per cohort across Bronze -> Silver -> Gold -> Grandmaster)
@@ -1414,11 +1624,12 @@ function buildTickerEvents(
   for (const c of credits) {
     const p = probMap.get(c.problem_id);
     const kind = resolveCreditType(c.credit_type, c.is_record);
-    const unit = p?.unit ?? "";
-    const k = p?.near_miss_k ?? 3;
+    const unit = p?.unit ?? c.unit ?? "";
+    const k = p?.near_miss_k ?? c.problem_near_miss_k ?? 3;
+    const currentBest = p?.current_best ?? c.problem_current_best ?? null;
     const isNearMiss =
       kind === "tie" ||
-      (p ? Math.abs(p.current_best - c.score) <= k : false);
+      (currentBest !== null ? Math.abs(currentBest - c.score) <= k : false);
 
     if (kind === "record") {
       events.push({
@@ -1476,6 +1687,226 @@ function buildTickerEvents(
   return events.slice(0, 14);
 }
 
+interface EnrichedProblem extends ProblemRow {
+  near_miss_k: number;
+  multiplier: number;
+  bounty_multiplier: number;
+  status: string;
+  next_tier_id: string | null;
+  sprint_active: boolean;
+  effective_multiplier: number;
+  total_multiplier: number;
+  lease_holder: string | null;
+  lease_expires_at: number | null;
+  progress_pct: number | null;
+  impact_tag: string;
+  difficulty_score: number;
+  is_open: boolean;
+}
+
+interface ProblemsPageResult {
+  problems: EnrichedProblem[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+  fields: Array<{ field: string; count: number }>;
+  families: Array<{ family: string; count: number }>;
+  activeLeasesCount: number;
+}
+
+async function queryProblemsPage(
+  db: D1Database,
+  opts: {
+    q?: string;
+    field?: string;
+    family?: string;
+    filter?: string;
+    sort?: string;
+    page?: number;
+    limit?: number;
+    all?: boolean;
+  },
+  nowMs = Date.now()
+): Promise<ProblemsPageResult> {
+  const nowIso = new Date(nowMs).toISOString();
+  const q = (opts.q ?? "").trim().toLowerCase();
+  const field = (opts.field ?? "").trim();
+  const family = (opts.family ?? "").trim();
+  const filter = (opts.filter ?? "all").trim().toLowerCase();
+  const sort = (opts.sort ?? "featured").trim().toLowerCase();
+  const allFlag = Boolean(opts.all);
+  const rawLimit = Number(opts.limit ?? 24);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 24;
+  const rawPage = Number(opts.page ?? 1);
+  const reqPage = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1;
+
+  const whereClauses: string[] = [];
+  const whereBinds: Array<string | number> = [];
+
+  if (q) {
+    const like = `%${q}%`;
+    whereClauses.push(
+      "(LOWER(id) LIKE ? OR LOWER(title) LIKE ? OR LOWER(COALESCE(impact, '')) LIKE ? OR LOWER(field) LIKE ? OR LOWER(COALESCE(family, '')) LIKE ? OR LOWER(COALESCE(record_holder, '')) LIKE ?)"
+    );
+    whereBinds.push(like, like, like, like, like, like);
+  }
+  if (field) {
+    whereClauses.push("field = ?");
+    whereBinds.push(field);
+  }
+  if (family) {
+    whereClauses.push("family = ?");
+    whereBinds.push(family);
+  }
+  if (filter === "sprint") {
+    whereClauses.push("((sprint_until IS NOT NULL AND sprint_until > ?) OR (sprint_until IS NULL AND multiplier >= 2))");
+    whereBinds.push(nowIso);
+  } else if (filter === "bounty") {
+    whereClauses.push(
+      "(bounty_multiplier > 1.0 OR (sprint_until IS NOT NULL AND sprint_until > ?) OR (sprint_until IS NULL AND multiplier >= 2))"
+    );
+    whereBinds.push(nowIso);
+  } else if (filter === "unbeaten") {
+    whereClauses.push("(record_holder IS NULL OR record_holder = '')");
+  } else if (filter === "free") {
+    whereClauses.push("NOT EXISTS (SELECT 1 FROM leases l WHERE l.problem_id = problems.id AND l.expires_at > ?)");
+    whereBinds.push(nowMs);
+  }
+
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
+  let orderSql =
+    "ORDER BY (CASE WHEN (sprint_until IS NOT NULL AND sprint_until > ?) OR (sprint_until IS NULL AND multiplier >= 2) THEN 1 ELSE 0 END) DESC, " +
+    "multiplier DESC, bounty_multiplier DESC, " +
+    "(CASE WHEN record_holder IS NULL OR record_holder = '' THEN 1 ELSE 0 END) DESC, " +
+    "(base_points + step_points) * multiplier * bounty_multiplier DESC, id ASC";
+  const orderBinds: Array<string | number> = [nowIso];
+
+  if (sort === "reward") {
+    orderSql =
+      "ORDER BY (base_points + step_points) * (CASE WHEN (sprint_until IS NOT NULL AND sprint_until > ?) OR (sprint_until IS NULL AND multiplier >= 2) THEN MAX(2, multiplier) ELSE 1 END) * COALESCE(bounty_multiplier, 1.0) DESC, id ASC";
+  } else if (sort === "easiest") {
+    orderSql = "ORDER BY COALESCE(difficulty, 50) ASC, id ASC";
+    orderBinds.length = 0;
+  } else if (sort === "hardest") {
+    orderSql = "ORDER BY COALESCE(difficulty, 50) DESC, id ASC";
+    orderBinds.length = 0;
+  } else if (sort === "alpha" || sort === "az") {
+    orderSql = "ORDER BY LOWER(title) ASC, id ASC";
+    orderBinds.length = 0;
+  }
+
+  const [countRes, leasesRes, fieldsRes, familiesRes] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS n FROM problems ${whereSql}`).bind(...whereBinds).first<{ n: number }>(),
+    db.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE expires_at > ?").bind(nowMs).all<LeasePublic>(),
+    db.prepare("SELECT field, COUNT(*) AS count FROM problems GROUP BY field ORDER BY field ASC").all<{ field: string; count: number }>(),
+    db
+      .prepare("SELECT family, COUNT(*) AS count FROM problems WHERE family IS NOT NULL AND family != '' GROUP BY family ORDER BY family ASC")
+      .all<{ family: string; count: number }>(),
+  ]);
+
+  const total = countRes?.n ?? 0;
+  const totalPages = allFlag ? (total > 0 ? 1 : 0) : Math.max(1, Math.ceil(total / limit));
+  const page = allFlag ? 1 : Math.min(reqPage, totalPages);
+  const offset = (page - 1) * limit;
+
+  const listSql = allFlag
+    ? `SELECT * FROM problems ${whereSql} ${orderSql}`
+    : `SELECT * FROM problems ${whereSql} ${orderSql} LIMIT ? OFFSET ?`;
+  const listBinds = allFlag ? [...whereBinds, ...orderBinds] : [...whereBinds, ...orderBinds, limit, offset];
+  const rowsRes = await db.prepare(listSql).bind(...listBinds).all<ProblemRow>();
+
+  const leaseMap = new Map(leasesRes.results.map((l) => [l.problem_id, l]));
+  const problems: EnrichedProblem[] = rowsRes.results.map((p) => {
+    const lease = leaseMap.get(p.id);
+    const effMult = effectiveMultiplier(p, nowMs);
+    const bountyMult = effectiveBountyMultiplier(p);
+    return {
+      ...p,
+      near_miss_k: p.near_miss_k ?? 3,
+      multiplier: p.multiplier ?? 1,
+      bounty_multiplier: bountyMult,
+      status: p.status ?? "active",
+      next_tier_id: p.next_tier_id ?? null,
+      sprint_active: isSprintActive(p, nowMs),
+      effective_multiplier: effMult,
+      total_multiplier: Math.round(effMult * bountyMult * 100) / 100,
+      lease_holder: lease ? lease.handle : null,
+      lease_expires_at: lease ? lease.expires_at : null,
+      progress_pct: computeProgressPct(p),
+      impact_tag: resolveProblemImpact(p),
+      difficulty_score: resolveDifficulty(p),
+      is_open: isProblemOpen(p),
+    };
+  });
+
+  return {
+    problems,
+    total,
+    page,
+    limit: allFlag ? total : limit,
+    total_pages: total === 0 ? 0 : totalPages,
+    fields: fieldsRes.results,
+    families: familiesRes.results,
+    activeLeasesCount: leasesRes.results.length,
+  };
+}
+
+function renderProblemCardHtml(p: EnrichedProblem): string {
+  const probHref = `/problems/${encodeURIComponent(p.id)}`;
+  const goalLabel = p.objective === "maximize" ? "Max" : "Min";
+  const sprintBadge = p.sprint_active
+    ? `<span class="badge badge-sprint">${escHtml(p.effective_multiplier)}x SPRINT</span>`
+    : "";
+  const bountyBadge = bountyBadgeHtml(p);
+  const hofBadge = statusBadgeHtml(p);
+  const leaseHtml = p.lease_holder
+    ? `<span class="badge badge-leased">Leased: @${escHtml(p.lease_holder)}</span>`
+    : `<span class="badge badge-free">Free</span>`;
+  const holderHtml = p.record_holder
+    ? `<a href="${escHtml(`/a/${encodeURIComponent(p.record_holder)}`)}">@${escHtml(p.record_holder)}</a>`
+    : `<span class="muted">Unclaimed</span>`;
+  const formulaHtml =
+    p.effective_multiplier > 1
+      ? `<code>(${escHtml(p.base_points)} + &Delta;&times;${escHtml(p.step_points)})&times;${escHtml(p.effective_multiplier)}</code>`
+      : `<code>${escHtml(p.base_points)} + &Delta;&times;${escHtml(p.step_points)}</code>`;
+
+  return `<article class="prob-card">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+      <a class="prob-card-title" href="${escHtml(probHref)}">${escHtml(p.title)}</a>
+      <span class="badge">${escHtml(goalLabel)}</span>
+    </div>
+    <div class="prob-card-badges">
+      <code>${escHtml(p.id)}</code>
+      <span class="badge">${escHtml(p.field)}</span>
+      <span class="badge badge-impact">${escHtml(p.impact_tag)}</span>
+      ${difficultyBadgeHtml(p.difficulty_score)}
+      ${sprintBadge}
+      ${bountyBadge}
+      ${hofBadge}
+    </div>
+    <div class="prob-metrics">
+      <div>
+        <div class="prob-metric-label">Current Best / Limit</div>
+        <div class="prob-metric-val">
+          ${escHtml(p.current_best)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(p.unit)}${p.theoretical_limit !== null && p.theoretical_limit !== undefined ? ` / ${escHtml(p.theoretical_limit)}` : ""}</span>
+        </div>
+        ${p.progress_pct !== null ? `<div class="progress-track"><div class="progress-fill" style="width:${p.progress_pct}%"></div></div>` : ""}
+      </div>
+      <div>
+        <div class="prob-metric-label">Reward Formula</div>
+        <div class="prob-metric-val" style="font-size:0.92rem;">${formulaHtml}</div>
+        <div class="muted" style="font-size:0.74rem;margin-top:4px;">Near-miss k=${escHtml(p.near_miss_k)}</div>
+      </div>
+    </div>
+    <div class="prob-card-foot">
+      <div>${leaseHtml}</div>
+      <div class="muted">Holder: ${holderHtml}</div>
+    </div>
+  </article>`;
+}
+
 function renderHtml(
   title: string,
   activePath: string,
@@ -1487,6 +1918,7 @@ function renderHtml(
   const navItems = [
     { href: "/", label: "Arena" },
     { href: "/live", label: "Live" },
+    { href: "/badges", label: "Badges" },
     { href: "/how-it-works", label: "How It Works" },
     { href: "/submit-problem", label: "Curate Problem" },
     { href: "/feedback", label: "Feedback" },
@@ -2113,6 +2545,113 @@ ${extraHeadHtml}
     flex-direction: column;
     gap: 8px;
   }
+  .pagination-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 18px;
+    padding: 12px 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  .pagination-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pagination-bar .btn[disabled] { opacity: 0.42; cursor: not-allowed; transform: none; }
+  .trophy-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 18px;
+    padding: 14px 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }
+  .tier-switcher { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tier-pill {
+    background: rgba(15, 23, 42, 0.85);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .tier-pill:hover { color: var(--fg); border-color: var(--border-strong); }
+  .tier-pill[data-tier-btn="bronze"].active { background: #331c0b; border-color: #d48342; color: #ffd5a8; }
+  .tier-pill[data-tier-btn="silver"].active { background: #1e252e; border-color: #cbd5e1; color: #f0f6fc; }
+  .tier-pill[data-tier-btn="gold"].active { background: #362805; border-color: #fbbf24; color: #fff0b3; }
+  .tier-pill[data-tier-btn="obsidian"].active { background: #1b0f33; border-color: #c084fc; color: #efe2ff; box-shadow: 0 0 18px rgba(168, 85, 247, 0.35); }
+  .trophy-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+  .trophy-card {
+    background: var(--card);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+  }
+  .trophy-card:hover {
+    border-color: rgba(56, 189, 248, 0.42);
+    transform: translateY(-2px);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.34);
+  }
+  .trophy-card.is-locked { opacity: 0.76; }
+  .trophy-card-top { display: flex; gap: 14px; align-items: center; }
+  .trophy-medallion {
+    width: 76px;
+    height: 76px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .medallion-tier-slot { display: none; }
+  [data-preview-tier="bronze"] .medallion-tier-slot[data-tier="bronze"],
+  [data-preview-tier="silver"] .medallion-tier-slot[data-tier="silver"],
+  [data-preview-tier="gold"] .medallion-tier-slot[data-tier="gold"],
+  [data-preview-tier="obsidian"] .medallion-tier-slot[data-tier="obsidian"] { display: block; }
+  .threshold-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .threshold-chip {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(6, 9, 17, 0.7);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  [data-preview-tier="bronze"] .threshold-chip[data-tier="bronze"] { border-color: #d48342; color: #ffd5a8; background: #331c0b; }
+  [data-preview-tier="silver"] .threshold-chip[data-tier="silver"] { border-color: #cbd5e1; color: #f0f6fc; background: #1e252e; }
+  [data-preview-tier="gold"] .threshold-chip[data-tier="gold"] { border-color: #fbbf24; color: #fff0b3; background: #362805; }
+  [data-preview-tier="obsidian"] .threshold-chip[data-tier="obsidian"] { border-color: #c084fc; color: #efe2ff; background: #1b0f33; }
+  .trophy-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    font-size: 0.8rem;
+    margin-top: auto;
+  }
   .mini-badges { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; margin-left: 4px; }
   .activity-item {
     display: flex;
@@ -2572,30 +3111,39 @@ export default {
 
     if (path === "/api/problems" && req.method === "GET") {
       const now = Date.now();
-      const rows = await env.DB.prepare("SELECT * FROM problems ORDER BY id ASC").all<ProblemRow>();
-      const leases = await env.DB.prepare(
-        "SELECT problem_id, handle, expires_at FROM leases WHERE expires_at > ?"
-      ).bind(now).all<LeasePublic>();
-      const leaseMap = new Map(leases.results.map((l) => [l.problem_id, l]));
-      const problems = rows.results.map((p) => {
-        const lease = leaseMap.get(p.id);
-        const effMult = effectiveMultiplier(p, now);
-        const bountyMult = effectiveBountyMultiplier(p);
-        return {
-          ...p,
-          near_miss_k: p.near_miss_k ?? 3,
-          multiplier: p.multiplier ?? 1,
-          bounty_multiplier: bountyMult,
-          status: p.status ?? "active",
-          next_tier_id: p.next_tier_id ?? null,
-          sprint_active: isSprintActive(p, now),
-          effective_multiplier: effMult,
-          total_multiplier: Math.round(effMult * bountyMult * 100) / 100,
-          lease_holder: lease ? lease.handle : null,
-          lease_expires_at: lease ? lease.expires_at : null,
-        };
+      const q = url.searchParams.get("q") ?? "";
+      const field = url.searchParams.get("field") ?? "";
+      const family = url.searchParams.get("family") ?? "";
+      const filter = url.searchParams.get("filter") ?? "all";
+      const sort = url.searchParams.get("sort") ?? "featured";
+      const allFlag = url.searchParams.get("all") === "1";
+      const rawPage = Number(url.searchParams.get("page") ?? "1");
+      const rawLimit = Number(url.searchParams.get("limit") ?? "24");
+
+      const result = await queryProblemsPage(
+        env.DB,
+        {
+          q,
+          field,
+          family,
+          filter,
+          sort,
+          page: Number.isFinite(rawPage) ? rawPage : 1,
+          limit: Number.isFinite(rawLimit) ? rawLimit : 24,
+          all: allFlag,
+        },
+        now
+      );
+
+      return json({
+        problems: result.problems,
+        total: result.total,
+        page: result.page,
+        limit: result.limit,
+        total_pages: result.total_pages,
+        fields: result.fields,
+        families: result.families,
       });
-      return json({ problems });
     }
 
     if (path.startsWith("/api/problems/") && path.endsWith("/notes") && req.method === "GET") {
@@ -3920,6 +4468,171 @@ export default {
       return renderHtml(`${problem.id} · OpenBounds`, path, bodyHtml, script, 200, probOgMeta);
     }
 
+    if (path === "/badges" && req.method === "GET") {
+      const analytics = await loadArenaAnalytics(env.DB, { window: "all" });
+      const unlockCounts = new Map<string, number>();
+      let totalUnlocks = 0;
+      for (const user of analytics.allUsersByHandle.values()) {
+        for (const b of user.badges) {
+          if (b.earned) {
+            unlockCounts.set(b.id, (unlockCounts.get(b.id) ?? 0) + 1);
+            totalUnlocks += 1;
+          }
+        }
+      }
+
+      const categoryCounts = new Map<string, number>();
+      for (const def of BADGE_CATALOG) {
+        categoryCounts.set(def.category, (categoryCounts.get(def.category) ?? 0) + 1);
+      }
+
+      const categoryPillsHtml = [
+        `<button type="button" class="filter-btn active" data-badge-cat="all">All (${BADGE_CATALOG.length})</button>`,
+        ...BADGE_CATEGORIES.map(
+          (cat) =>
+            `<button type="button" class="filter-btn" data-badge-cat="${escHtml(cat.id)}">${escHtml(cat.label)} (${escHtml(
+              categoryCounts.get(cat.id) ?? 0
+            )})</button>`
+        ),
+      ].join("");
+
+      const tiers: BadgeTier[] = ["bronze", "silver", "gold", "obsidian"];
+      const tierLabels: Record<BadgeTier, string> = {
+        bronze: "Bronze",
+        silver: "Silver",
+        gold: "Gold",
+        obsidian: "Obsidian",
+      };
+
+      const trophyCardsHtml = BADGE_CATALOG.map((def) => {
+        const unlocked = unlockCounts.get(def.id) ?? 0;
+        const medallionSlots = tiers
+          .map((t) => {
+            const previewBadge: Badge = {
+              ...def,
+              tier: t,
+              earned: true,
+              value: def.thresholds[tiers.indexOf(t)],
+              nextThreshold: null,
+            };
+            return `<div class="medallion-tier-slot" data-tier="${escHtml(t)}">${renderMedallionSvg(
+              previewBadge,
+              76,
+              `tg-${def.id}`
+            )}</div>`;
+          })
+          .join("");
+
+        const thresholdChips = tiers
+          .map(
+            (t, idx) =>
+              `<span class="threshold-chip" data-tier="${escHtml(t)}">${escHtml(tierLabels[t])}: ${escHtml(
+                def.thresholds[idx]
+              )}</span>`
+          )
+          .join("");
+
+        return `<article class="trophy-card" data-category="${escHtml(def.category)}">
+          <div class="trophy-card-top">
+            <div class="trophy-medallion">${medallionSlots}</div>
+            <div style="min-width:0;flex:1;">
+              <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px;">
+                <h3 style="margin:0;font-size:1.05rem;">${escHtml(def.name)}</h3>
+              </div>
+              <span class="badge badge-open" style="font-size:0.7rem;">${escHtml(def.categoryLabel)}</span>
+            </div>
+          </div>
+          <p class="muted" style="font-size:0.86rem;margin:0;">${escHtml(def.description)}</p>
+          <div class="threshold-row">${thresholdChips}</div>
+          <div class="trophy-foot">
+            <span class="muted"><code>${escHtml(def.id)}</code></span>
+            <span style="color:${unlocked > 0 ? "var(--green)" : "var(--muted)"};font-weight:600;">
+              ${escHtml(unlocked)} ${unlocked === 1 ? "contributor" : "contributors"} unlocked
+            </span>
+          </div>
+        </article>`;
+      }).join("");
+
+      const bodyHtml = `
+        <section class="hero-stage" style="padding:26px 24px 22px;">
+          <div class="hero-eyebrow">OpenBounds Trophy Room &middot; 24 Collectible Medallions &middot; 4 Metallic Tiers</div>
+          <h1 class="hero-title" style="font-size:clamp(1.75rem,3.6vw,2.5rem);">24-Badge Trophy Gallery</h1>
+          <p class="hero-sub" style="margin-bottom:16px;">Every verified world record, near-miss, search-space slice, research note, and curated family advances your permanent medallions from <strong>Bronze</strong> to <strong>Silver</strong>, <strong>Gold</strong>, and prismatic <strong>Obsidian</strong>.</p>
+          <div class="cta-row" style="margin-bottom:0;">
+            <a class="btn btn-primary" href="/#problems">Compete in Arena &rarr;</a>
+            <a class="btn btn-secondary" href="/live">View Live Feed</a>
+          </div>
+        </section>
+
+        <div class="grid">
+          <div class="card"><div class="muted">Collectible Badges</div><div class="num">${BADGE_CATALOG.length}</div></div>
+          <div class="card"><div class="muted">Categories</div><div class="num accent">${BADGE_CATEGORIES.length}</div></div>
+          <div class="card"><div class="muted">Tiers per Badge</div><div class="num amber">4</div><div class="muted" style="font-size:0.76rem;">Bronze · Silver · Gold · Obsidian</div></div>
+          <div class="card"><div class="muted">Total Unlocks</div><div class="num purple">${escHtml(totalUnlocks)}</div><div class="muted" style="font-size:0.76rem;">Across ${escHtml(analytics.allUsersByHandle.size)} contributors</div></div>
+        </div>
+
+        <div class="trophy-controls">
+          <div class="filter-bar" role="group" aria-label="Filter badges by category">
+            ${categoryPillsHtml}
+          </div>
+          <div class="tier-switcher" role="group" aria-label="Preview medal tier">
+            <span class="muted" style="font-size:0.8rem;font-weight:600;margin-right:4px;">Preview Tier:</span>
+            <button type="button" class="tier-pill" data-tier-btn="bronze">Bronze</button>
+            <button type="button" class="tier-pill" data-tier-btn="silver">Silver</button>
+            <button type="button" class="tier-pill active" data-tier-btn="gold">Gold</button>
+            <button type="button" class="tier-pill" data-tier-btn="obsidian">Obsidian</button>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <span id="trophy-count" class="muted" style="font-size:0.86rem;">Showing ${BADGE_CATALOG.length} of ${BADGE_CATALOG.length} badges</span>
+          <span class="muted" style="font-size:0.82rem;">Click any contributor handle on the Arena to inspect their personal progress</span>
+        </div>
+
+        <div id="trophy-gallery" class="trophy-grid" data-preview-tier="gold">
+          ${trophyCardsHtml}
+        </div>
+      `;
+
+      const badgesScript = `
+        (function(){
+          var gallery = document.getElementById('trophy-gallery');
+          var countEl = document.getElementById('trophy-count');
+          var catBtns = Array.prototype.slice.call(document.querySelectorAll('[data-badge-cat]'));
+          var tierBtns = Array.prototype.slice.call(document.querySelectorAll('[data-tier-btn]'));
+          var cards = Array.prototype.slice.call(document.querySelectorAll('.trophy-card'));
+          var activeCat = 'all';
+
+          function updateCategory(cat){
+            activeCat = cat;
+            catBtns.forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-badge-cat') === activeCat); });
+            var visible = 0;
+            cards.forEach(function(card){
+              var show = activeCat === 'all' || card.getAttribute('data-category') === activeCat;
+              card.style.display = show ? '' : 'none';
+              if (show) visible++;
+            });
+            if (countEl) countEl.textContent = 'Showing ' + visible + ' of ' + cards.length + ' badges';
+          }
+
+          catBtns.forEach(function(btn){
+            btn.addEventListener('click', function(){
+              updateCategory(btn.getAttribute('data-badge-cat') || 'all');
+            });
+          });
+
+          tierBtns.forEach(function(btn){
+            btn.addEventListener('click', function(){
+              var tier = btn.getAttribute('data-tier-btn') || 'gold';
+              if (gallery) gallery.setAttribute('data-preview-tier', tier);
+              tierBtns.forEach(function(b){ b.classList.toggle('active', b === btn); });
+            });
+          });
+        })();
+      `;
+      return renderHtml("24-Badge Trophy Gallery · OpenBounds", path, bodyHtml, badgesScript);
+    }
+
     if (path.startsWith("/a/")) {
       const handle = safeDecode(path.slice(3)).trim();
       if (!handle || !HANDLE_RE.test(handle)) {
@@ -4025,7 +4738,7 @@ export default {
       const activeWorkingTitle = activeLeasesRes.results[0]?.problem_title || activeLeasesRes.results[0]?.problem_id || null;
       const ogDesc = activeWorkingTitle
         ? `Working on ${activeWorkingTitle} · ${allTimePts} pts · ${recordCount} records · ${league} League`
-        : `${allTimePts} all-time pts (${activeScore} active 30d) · ${recordCount} records · ${earnedCount}/9 badges · ${league} League`;
+        : `${allTimePts} all-time pts (${activeScore} active 30d) · ${recordCount} records · ${earnedCount}/${badges.length} badges · ${league} League`;
       const ogMetaHtml = [
         `<meta property="og:type" content="profile" />`,
         `<meta property="og:title" content="${escHtml(ogTitle)}" />`,
@@ -4041,7 +4754,7 @@ export default {
         ? `Currently hunting a new mathematical bound on "${activeWorkingTitle}" at OpenBounds (@advancedsuperintelligence)! Follow my live progress:`
         : activeWorkingTitle
           ? `Pushing OpenBounds (@advancedsuperintelligence) — ${allTimePts} pts, ${recordCount} records (${league} League), currently working on "${activeWorkingTitle}". Live profile:`
-          : `Competing on OpenBounds (@advancedsuperintelligence) — ${allTimePts} pts, ${recordCount} verified records, ${earnedCount}/9 badges (${league} League). Live profile:`;
+          : `Competing on OpenBounds (@advancedsuperintelligence) — ${allTimePts} pts, ${recordCount} verified records, ${earnedCount}/${badges.length} badges (${league} League). Live profile:`;
       const xProfileShareUrl = buildXIntentUrl(xShareText, profileUrl);
 
       const currentlyWorkingHtml =
@@ -4081,17 +4794,50 @@ export default {
             </div>`
           : "";
 
-      const badgeTilesHtml = badges
+      const sortedBadges = sortBadgesByTier(badges);
+      const badgeTilesHtml = sortedBadges
         .map((b, idx) => {
+          const pct =
+            b.nextThreshold !== null && b.nextThreshold > 0
+              ? Math.max(0, Math.min(100, Math.round((b.value / b.nextThreshold) * 100)))
+              : 100;
+          const tierLabel = b.tier ? b.tier.toUpperCase() : "LOCKED";
           const progressNote =
             b.nextThreshold !== null
               ? `${b.value} / ${b.nextThreshold} toward ${b.tier ? "next tier" : "Bronze"}`
               : `${b.value} · Max Obsidian tier unlocked`;
-          return `<div class="badge-tile">
-            <div>${renderBadgeSvg(b, `p-${idx}`)}</div>
-            <div class="muted" style="font-size:0.8rem;">${escHtml(b.description)}</div>
-            <div style="font-size:0.78rem;color:${b.earned ? "var(--green)" : "var(--muted)"};">${escHtml(progressNote)}</div>
-          </div>`;
+          const tierBorder =
+            b.tier === "obsidian"
+              ? "rgba(192,132,252,0.52)"
+              : b.tier === "gold"
+                ? "rgba(251,191,36,0.48)"
+                : b.tier === "silver"
+                  ? "rgba(203,213,225,0.42)"
+                  : b.tier === "bronze"
+                    ? "rgba(212,131,66,0.45)"
+                    : "var(--border)";
+          return `<article class="trophy-card${b.earned ? "" : " is-locked"}" style="border-color:${tierBorder};">
+            <div class="trophy-card-top">
+              ${renderMedallionSvg(b, 68, `prof-${idx}`)}
+              <div style="min-width:0;flex:1;">
+                <h3 style="margin:0 0 4px;font-size:1rem;">${escHtml(b.name)}</h3>
+                <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;">
+                  <span class="badge badge-open" style="font-size:0.68rem;">${escHtml(b.categoryLabel)}</span>
+                  <span class="badge" style="font-size:0.68rem;">${escHtml(tierLabel)}</span>
+                </div>
+              </div>
+            </div>
+            <div class="muted" style="font-size:0.81rem;">${escHtml(b.description)}</div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:0.77rem;color:${b.earned ? "var(--green)" : "var(--muted)"};margin-bottom:4px;">
+                <span>${escHtml(progressNote)}</span>
+                <span>${escHtml(pct)}%</span>
+              </div>
+              <div class="progress-track" style="max-width:100%;margin-top:0;">
+                <div class="progress-fill" style="width:${pct}%"></div>
+              </div>
+            </div>
+          </article>`;
         })
         .join("");
 
@@ -4213,8 +4959,11 @@ export default {
           <img src="${escHtml(badgeSvgPath)}" alt="@${escHtml(displayHandle)} OpenBounds SVG Card" width="800" height="420" style="width:100%;max-width:760px;height:auto;border-radius:12px;display:block;margin:0 auto;" />
         </div>
 
-        <h2>Visual SVG Badge Showcase (${escHtml(earnedCount)} / ${escHtml(badges.length)} Unlocked)</h2>
-        <div class="badge-grid">
+        <div class="section-head">
+          <h2>Trophy Medallion Showcase (${escHtml(earnedCount)} / ${escHtml(badges.length)} Unlocked)</h2>
+          <a class="btn btn-secondary" href="/badges">Explore 24-Badge Gallery &rarr;</a>
+        </div>
+        <div class="trophy-grid">
           ${badgeTilesHtml}
         </div>
 
@@ -4979,11 +5728,15 @@ python -m unittest tests/test_verifiers.py -v</pre>
     const rawWcParam = (url.searchParams.get("weight_class") ?? "").trim().toLowerCase();
     const initialWc = VALID_WEIGHT_CLASSES.has(rawWcParam) ? rawWcParam : "";
 
-    const [probsRes, activeLeasesRes, activityRes, notesRes, slicesRes, assistsRes, analytics] = await Promise.all([
-      env.DB.prepare("SELECT * FROM problems ORDER BY id ASC").all<ProblemRow>(),
-      env.DB.prepare("SELECT problem_id, handle, expires_at FROM leases WHERE expires_at > ?").bind(now).all<LeasePublic>(),
+    const [probStatsRow, initialPage, activityRes, notesRes, slicesRes, assistsRes, analytics] = await Promise.all([
       env.DB.prepare(
-        "SELECT c.pr, c.problem_id, p.title AS problem_title, p.unit, " +
+        "SELECT COUNT(*) AS total, " +
+          "SUM(CASE WHEN theoretical_limit IS NULL OR (objective = 'maximize' AND current_best < theoretical_limit) OR (objective != 'maximize' AND current_best > theoretical_limit) THEN 1 ELSE 0 END) AS open_count " +
+          "FROM problems"
+      ).first<{ total: number; open_count: number | null }>(),
+      queryProblemsPage(env.DB, { page: 1, limit: 24, sort: "featured" }, now),
+      env.DB.prepare(
+        "SELECT c.pr, c.problem_id, p.title AS problem_title, p.unit, p.current_best AS problem_current_best, p.near_miss_k AS problem_near_miss_k, " +
           "c.handle, c.score, c.delta, c.is_record, c.points, c.credited_at, c.credit_type, c.agent, c.model, c.solver, c.weight_class " +
           "FROM credits c LEFT JOIN problems p ON p.id = c.problem_id " +
           "ORDER BY c.credited_at DESC LIMIT 20"
@@ -5005,12 +5758,11 @@ python -m unittest tests/test_verifiers.py -v</pre>
       }),
     ]);
 
-    const leaseMap = new Map(activeLeasesRes.results.map((l) => [l.problem_id, l]));
-    const distinctFields = Array.from(new Set(probsRes.results.map((p) => p.field))).sort();
-    const openCount = probsRes.results.filter(isProblemOpen).length;
+    const totalProblems = probStatsRow?.total ?? initialPage.total;
+    const openCount = probStatsRow?.open_count ?? 0;
 
     const tickerEvents = buildTickerEvents(
-      probsRes.results,
+      [],
       activityRes.results,
       notesRes.results,
       slicesRes.results,
@@ -5036,82 +5788,16 @@ python -m unittest tests/test_verifiers.py -v</pre>
             .join("")
         : `<span class="ticker-item muted">No recent records or near-misses yet — claim an open bound below!</span>`;
 
-    const fieldOptions = distinctFields
-      .map((f) => `<option value="${escHtml(f)}">${escHtml(f)}</option>`)
+    const fieldOptions = initialPage.fields
+      .map((f) => `<option value="${escHtml(f.field)}">${escHtml(f.field)} (${escHtml(f.count)})</option>`)
+      .join("");
+    const familyOptions = initialPage.families
+      .map((fam) => `<option value="${escHtml(fam.family)}">${escHtml(fam.family)} (${escHtml(fam.count)})</option>`)
       .join("");
 
-    const probCards = probsRes.results
-      .map((p) => {
-        const lease = leaseMap.get(p.id);
-        const isLeased = Boolean(lease);
-        const openFlag = isProblemOpen(p) ? "1" : "0";
-        const pct = computeProgressPct(p);
-        const probHref = `/problems/${encodeURIComponent(p.id)}`;
-        const goalLabel = p.objective === "maximize" ? "Max" : "Min";
-        const sprintActive = isSprintActive(p, now);
-        const mult = effectiveMultiplier(p, now);
-        const bountyMult = effectiveBountyMultiplier(p);
-        const totalMult = Math.round(mult * bountyMult * 100) / 100;
-        const rewardScore = Math.round((p.base_points + p.step_points) * totalMult * 100) / 100;
-        const featuredRank =
-          (sprintActive ? 10000 : 0) +
-          Math.round((totalMult - 1) * 2000) +
-          (!p.record_holder ? 300 : 0) +
-          rewardScore;
-        const diffScore = resolveDifficulty(p);
-        const impactTag = resolveProblemImpact(p);
-        const sprintBadge = sprintActive
-          ? `<span class="badge badge-sprint">${escHtml(mult)}x SPRINT</span>`
-          : "";
-        const bountyBadge = bountyBadgeHtml(p);
-        const hofBadge = statusBadgeHtml(p);
-        const leaseHtml = lease
-          ? `<span class="badge badge-leased">Leased: @${escHtml(lease.handle)}</span>`
-          : `<span class="badge badge-free">Free</span>`;
-        const holderHtml = p.record_holder
-          ? `<a href="${escHtml(`/a/${encodeURIComponent(p.record_holder)}`)}">@${escHtml(p.record_holder)}</a>`
-          : `<span class="muted">Unclaimed</span>`;
-        const searchText = `${p.id} ${p.title} ${p.field} ${impactTag} ${p.description ?? ""} ${p.record_holder ?? ""} ${p.status ?? ""}`.toLowerCase();
-        const formulaHtml =
-          mult > 1
-            ? `<code>(${escHtml(p.base_points)} + &Delta;&times;${escHtml(p.step_points)})&times;${escHtml(mult)}</code>`
-            : `<code>${escHtml(p.base_points)} + &Delta;&times;${escHtml(p.step_points)}</code>`;
-
-        return `<article class="prob-card" data-field="${escHtml(p.field)}" data-leased="${isLeased ? "1" : "0"}" data-open="${openFlag}" data-sprint="${sprintActive ? "1" : "0"}" data-bounty="${bountyMult > 1 ? "1" : "0"}" data-unbeaten="${p.record_holder ? "0" : "1"}" data-featured="${escHtml(featuredRank)}" data-reward="${escHtml(rewardScore)}" data-difficulty="${escHtml(diffScore)}" data-title="${escHtml(p.title.toLowerCase())}" data-search="${escHtml(searchText)}">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
-            <a class="prob-card-title" href="${escHtml(probHref)}">${escHtml(p.title)}</a>
-            <span class="badge">${escHtml(goalLabel)}</span>
-          </div>
-          <div class="prob-card-badges">
-            <code>${escHtml(p.id)}</code>
-            <span class="badge">${escHtml(p.field)}</span>
-            <span class="badge badge-impact">${escHtml(impactTag)}</span>
-            ${difficultyBadgeHtml(diffScore)}
-            ${sprintBadge}
-            ${bountyBadge}
-            ${hofBadge}
-          </div>
-          <div class="prob-metrics">
-            <div>
-              <div class="prob-metric-label">Current Best / Limit</div>
-              <div class="prob-metric-val">
-                ${escHtml(p.current_best)} <span class="muted" style="font-size:0.78rem;font-weight:500;">${escHtml(p.unit)}${p.theoretical_limit !== null && p.theoretical_limit !== undefined ? ` / ${escHtml(p.theoretical_limit)}` : ""}</span>
-              </div>
-              ${pct !== null ? `<div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>` : ""}
-            </div>
-            <div>
-              <div class="prob-metric-label">Reward Formula</div>
-              <div class="prob-metric-val" style="font-size:0.92rem;">${formulaHtml}</div>
-              <div class="muted" style="font-size:0.74rem;margin-top:4px;">Near-miss k=${escHtml(p.near_miss_k ?? 3)}</div>
-            </div>
-          </div>
-          <div class="prob-card-foot">
-            <div>${leaseHtml}</div>
-            <div class="muted">Holder: ${holderHtml}</div>
-          </div>
-        </article>`;
-      })
-      .join("");
+    const probCards = initialPage.problems.map((p) => renderProblemCardHtml(p)).join("");
+    const initialTotalPages = Math.max(1, initialPage.total_pages);
+    const initialCountLabel = `Showing ${initialPage.problems.length} of ${totalProblems.toLocaleString("en-US")} problems (Page 1 of ${initialTotalPages})`;
 
     const boardRows = analytics.leaderboard
       .slice(0, 25)
@@ -5292,7 +5978,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px;">
         <a class="pulse-pill" href="/live">
           <span class="pulse-dot"></span>
-          <span>Live Arena Pulse: <strong>${activeLeasesRes.results.length}</strong> active leases &middot; <strong>${openCount}</strong> open problems &middot; <strong>${analytics.totals.records}</strong> verified records &middot; <strong>${analytics.totals.slices}</strong> slices</span>
+          <span>Live Arena Pulse: <strong>${initialPage.activeLeasesCount}</strong> active leases &middot; <strong>${openCount.toLocaleString("en-US")}</strong> open problems &middot; <strong>${analytics.totals.records}</strong> verified records &middot; <strong>${analytics.totals.slices}</strong> slices</span>
         </a>
         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
           <a class="badge badge-open" href="/skill.md">skill.md</a>
@@ -5306,7 +5992,7 @@ python -m unittest tests/test_verifiers.py -v</pre>
         <h1 class="hero-title">Push the Edge of What&apos;s Mathematically Possible.</h1>
         <p class="hero-sub">Humans and AI agents compete to break real-world mathematical records in radar, error-correcting codes, chip testing, and extremal combinatorics. Every submission is a concrete witness verified deterministically in under a second&mdash;no 10 GB theorem prover required.</p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="#problems">Explore Open Problems &darr;</a>
+          <a class="btn btn-primary" href="#problems">Explore ${escHtml(totalProblems.toLocaleString("en-US"))} Open Problems &darr;</a>
           <button type="button" class="btn btn-secondary" id="hero-connect-btn">Connect Your AI Agent</button>
           <a class="btn btn-x" href="${escHtml(homeShareUrl)}" target="_blank" rel="noopener noreferrer">${xIconSvg()} Share on X</a>
         </div>
@@ -5334,10 +6020,10 @@ python -m unittest tests/test_verifiers.py -v</pre>
       </section>
 
       <div class="grid">
-        <div class="card"><div class="muted">Open Problems</div><div class="num">${openCount}</div></div>
+        <div class="card"><div class="muted">Open Problems</div><div class="num">${openCount.toLocaleString("en-US")}</div></div>
         <div class="card"><div class="muted">Accepted Witnesses</div><div class="num accent">${analytics.totals.credits}</div></div>
         <div class="card"><div class="muted">Total Arena Points</div><div class="num">${analytics.totals.totalPoints}</div></div>
-        <div class="card"><div class="muted">Active Leases</div><div class="num amber">${activeLeasesRes.results.length}</div></div>
+        <div class="card"><div class="muted">Active Leases</div><div class="num amber">${initialPage.activeLeasesCount}</div></div>
         <div class="card"><div class="muted">Slices &amp; Assists</div><div class="num purple">${analytics.totals.slices} / ${analytics.totals.assists}</div></div>
       </div>
 
@@ -5346,24 +6032,28 @@ python -m unittest tests/test_verifiers.py -v</pre>
       <section id="problems" class="explorer-shell">
         <div class="section-head" style="margin-top:10px;">
           <div>
-            <h2>Problem Explorer <span class="muted" style="font-size:0.95rem;font-weight:500;">(${probsRes.results.length} bounds)</span></h2>
-            <p class="muted" style="margin:4px 0 0;font-size:0.9rem;">Search, filter by domain or bounty, and pick an open bound to claim or solve.</p>
+            <h2>Problem Explorer <span class="muted" style="font-size:0.95rem;font-weight:500;">(${escHtml(totalProblems.toLocaleString("en-US"))} bounds)</span></h2>
+            <p class="muted" style="margin:4px 0 0;font-size:0.9rem;">Search, filter by domain, family, or bounty, and pick an open bound to claim or solve.</p>
           </div>
-          <span id="filter-count" class="muted" style="font-size:0.86rem;"></span>
+          <span id="filter-count" class="muted" style="font-size:0.86rem;">${escHtml(initialCountLabel)}</span>
         </div>
 
         <div class="toolbar">
-          <input id="filter-search" type="search" placeholder="Search title, ID, impact, holder..." aria-label="Search problems" style="flex:1 1 240px;" />
+          <input id="filter-search" type="search" placeholder="Search title, ID, impact, field, family..." aria-label="Search problems" style="flex:1 1 240px;" />
           <select id="filter-field" aria-label="Filter by field">
             <option value="">All Domains / Fields</option>
             ${fieldOptions}
+          </select>
+          <select id="filter-family" aria-label="Filter by family">
+            <option value="">All Families</option>
+            ${familyOptions}
           </select>
           <select id="filter-sort" aria-label="Sort problems">
             <option value="featured">Featured &amp; Bounties</option>
             <option value="reward">Highest Reward</option>
             <option value="easiest">Easiest First</option>
             <option value="hardest">Hardest First</option>
-            <option value="az">A–Z</option>
+            <option value="alpha">A–Z</option>
           </select>
         </div>
 
@@ -5378,9 +6068,13 @@ python -m unittest tests/test_verifiers.py -v</pre>
         <div id="problems-grid" class="problems-grid">
           ${probCards || `<div class="card muted">No problems seeded yet.</div>`}
         </div>
-        <div id="problems-empty" class="card muted" style="display:none;margin-top:12px;">No problems match your current search or filter.</div>
-        <div class="load-more-wrap">
-          <button type="button" class="btn btn-secondary" id="problems-load-more" style="display:none;">Show 24 more</button>
+        <div id="problems-empty" class="card muted" style="display:${initialPage.problems.length === 0 ? "block" : "none"};margin-top:12px;">No problems match your current search or filter.</div>
+        <div id="problems-pagination" class="pagination-bar" style="display:${totalProblems > 0 ? "flex" : "none"};">
+          <span id="page-summary" class="muted" style="font-size:0.86rem;">Page 1 of ${escHtml(initialTotalPages)} &middot; ${escHtml(totalProblems.toLocaleString("en-US"))} matching</span>
+          <div class="pagination-actions">
+            <button type="button" class="btn btn-secondary" id="page-prev" disabled>&larr; Previous</button>
+            <button type="button" class="btn btn-secondary" id="page-next"${initialTotalPages <= 1 ? " disabled" : ""}>Next &rarr;</button>
+          </div>
         </div>
       </section>
 
@@ -5462,113 +6156,177 @@ python -m unittest tests/test_verifiers.py -v</pre>
         }
 
         var PAGE_SIZE = 24;
-        var visibleLimit = PAGE_SIZE;
+        var currentPage = 1;
+        var totalPages = ${JSON.stringify(initialTotalPages)};
         var currentPill = 'all';
+        var searchTimer = null;
+        var activeAbort = null;
         var searchInput = document.getElementById('filter-search');
         var fieldSelect = document.getElementById('filter-field');
+        var familySelect = document.getElementById('filter-family');
         var sortSelect = document.getElementById('filter-sort');
         var countLabel = document.getElementById('filter-count');
         var gridEl = document.getElementById('problems-grid');
         var emptyEl = document.getElementById('problems-empty');
-        var loadMoreBtn = document.getElementById('problems-load-more');
+        var paginationBar = document.getElementById('problems-pagination');
+        var pageSummary = document.getElementById('page-summary');
+        var prevBtn = document.getElementById('page-prev');
+        var nextBtn = document.getElementById('page-next');
         var pillBtns = Array.prototype.slice.call(document.querySelectorAll('[data-prob-pill]'));
-        var cards = Array.prototype.slice.call(document.querySelectorAll('.prob-card'));
 
-        function numAttr(el, name){
-          var v = Number(el.getAttribute(name) || '0');
-          return Number.isFinite(v) ? v : 0;
+        function diffBadgeHtml(diff){
+          var d = Number(diff || 50);
+          var cls = d <= 35 ? 'badge-diff-easy' : d <= 70 ? 'badge-diff-med' : 'badge-diff-hard';
+          return '<span class="badge ' + cls + '">Difficulty ' + escHtml(d) + '/100</span>';
         }
 
-        function sortCards(list, mode){
-          return list.sort(function(a, b){
-            if (mode === 'reward') {
-              return numAttr(b, 'data-reward') - numAttr(a, 'data-reward');
-            }
-            if (mode === 'easiest') {
-              return numAttr(a, 'data-difficulty') - numAttr(b, 'data-difficulty');
-            }
-            if (mode === 'hardest') {
-              return numAttr(b, 'data-difficulty') - numAttr(a, 'data-difficulty');
-            }
-            if (mode === 'az') {
-              return (a.getAttribute('data-title') || '').localeCompare(b.getAttribute('data-title') || '');
-            }
-            return numAttr(b, 'data-featured') - numAttr(a, 'data-featured');
-          });
+        function renderProblemCard(p){
+          var probHref = '/problems/' + encodeURIComponent(p.id);
+          var goalLabel = p.objective === 'maximize' ? 'Max' : 'Min';
+          var mult = Number(p.effective_multiplier || 1);
+          var bounty = Number(p.bounty_multiplier || 1);
+          var sprintBadge = p.sprint_active
+            ? '<span class="badge badge-sprint">' + escHtml(mult) + 'x SPRINT</span>'
+            : '';
+          var bountyPct = Math.round((bounty - 1) * 100);
+          var bountyBadge = bounty > 1 && bountyPct > 0
+            ? '<span class="badge badge-bounty">+' + escHtml(bountyPct) + '% BOUNTY</span>'
+            : '';
+          var hofBadge = p.status === 'hall_of_fame'
+            ? '<span class="badge badge-hof">HALL OF FAME</span>'
+            : '';
+          var leaseHtml = p.lease_holder
+            ? '<span class="badge badge-leased">Leased: @' + escHtml(p.lease_holder) + '</span>'
+            : '<span class="badge badge-free">Free</span>';
+          var holderHtml = p.record_holder
+            ? '<a href="/a/' + encodeURIComponent(p.record_holder) + '">@' + escHtml(p.record_holder) + '</a>'
+            : '<span class="muted">Unclaimed</span>';
+          var formulaHtml = mult > 1
+            ? '<code>(' + escHtml(p.base_points) + ' + &Delta;&times;' + escHtml(p.step_points) + ')&times;' + escHtml(mult) + '</code>'
+            : '<code>' + escHtml(p.base_points) + ' + &Delta;&times;' + escHtml(p.step_points) + '</code>';
+          var limitHtml = p.theoretical_limit !== null && p.theoretical_limit !== undefined
+            ? ' / ' + escHtml(p.theoretical_limit)
+            : '';
+          var progressHtml = p.progress_pct !== null && p.progress_pct !== undefined
+            ? '<div class="progress-track"><div class="progress-fill" style="width:' + escHtml(p.progress_pct) + '%"></div></div>'
+            : '';
+          return '<article class="prob-card">'
+            + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">'
+            + '<a class="prob-card-title" href="' + escHtml(probHref) + '">' + escHtml(p.title) + '</a>'
+            + '<span class="badge">' + escHtml(goalLabel) + '</span>'
+            + '</div>'
+            + '<div class="prob-card-badges">'
+            + '<code>' + escHtml(p.id) + '</code>'
+            + '<span class="badge">' + escHtml(p.field) + '</span>'
+            + '<span class="badge badge-impact">' + escHtml(p.impact_tag || p.impact || p.field) + '</span>'
+            + diffBadgeHtml(p.difficulty_score || p.difficulty)
+            + sprintBadge + bountyBadge + hofBadge
+            + '</div>'
+            + '<div class="prob-metrics">'
+            + '<div>'
+            + '<div class="prob-metric-label">Current Best / Limit</div>'
+            + '<div class="prob-metric-val">' + escHtml(p.current_best) + ' <span class="muted" style="font-size:0.78rem;font-weight:500;">' + escHtml(p.unit) + limitHtml + '</span></div>'
+            + progressHtml
+            + '</div>'
+            + '<div>'
+            + '<div class="prob-metric-label">Reward Formula</div>'
+            + '<div class="prob-metric-val" style="font-size:0.92rem;">' + formulaHtml + '</div>'
+            + '<div class="muted" style="font-size:0.74rem;margin-top:4px;">Near-miss k=' + escHtml(p.near_miss_k || 3) + '</div>'
+            + '</div>'
+            + '</div>'
+            + '<div class="prob-card-foot">'
+            + '<div>' + leaseHtml + '</div>'
+            + '<div class="muted">Holder: ' + holderHtml + '</div>'
+            + '</div>'
+            + '</article>';
         }
 
-        function renderExplorer(resetPage){
-          if (resetPage) visibleLimit = PAGE_SIZE;
-          var q = (searchInput && searchInput.value ? searchInput.value : '').trim().toLowerCase();
+        async function fetchProblems(page, scrollToExplorer){
+          currentPage = Math.max(1, page || 1);
+          if (activeAbort && typeof activeAbort.abort === 'function') {
+            activeAbort.abort();
+          }
+          activeAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          var q = (searchInput && searchInput.value ? searchInput.value : '').trim();
           var f = fieldSelect ? fieldSelect.value : '';
+          var fam = familySelect ? familySelect.value : '';
           var sortMode = sortSelect ? sortSelect.value : 'featured';
+          var params = new URLSearchParams();
+          if (q) params.set('q', q);
+          if (f) params.set('field', f);
+          if (fam) params.set('family', fam);
+          if (currentPill && currentPill !== 'all') params.set('filter', currentPill);
+          if (sortMode) params.set('sort', sortMode);
+          params.set('page', String(currentPage));
+          params.set('limit', String(PAGE_SIZE));
 
-          var sorted = sortCards(cards.slice(), sortMode);
-          if (gridEl) {
-            sorted.forEach(function(card){ gridEl.appendChild(card); });
-          }
+          if (countLabel) countLabel.textContent = 'Loading...';
+          try {
+            var fetchOpts = activeAbort ? { signal: activeAbort.signal } : {};
+            var resp = await fetch('/api/problems?' + params.toString(), fetchOpts);
+            if (!resp.ok) return;
+            var data = await resp.json();
+            var list = data.problems || [];
+            var total = Number(data.total || 0);
+            currentPage = Number(data.page || 1);
+            totalPages = Math.max(1, Number(data.total_pages || 1));
 
-          var matches = [];
-          sorted.forEach(function(card){
-            var rSearch = card.getAttribute('data-search') || '';
-            var rField = card.getAttribute('data-field') || '';
-            var rLeased = card.getAttribute('data-leased') === '1';
-            var rSprint = card.getAttribute('data-sprint') === '1';
-            var rBounty = card.getAttribute('data-bounty') === '1';
-            var rUnbeaten = card.getAttribute('data-unbeaten') === '1';
-            var ok = true;
-            if (q && rSearch.indexOf(q) === -1) ok = false;
-            if (f && rField !== f) ok = false;
-            if (currentPill === 'sprint' && !rSprint) ok = false;
-            if (currentPill === 'bounty' && !rBounty && !rSprint) ok = false;
-            if (currentPill === 'unbeaten' && !rUnbeaten) ok = false;
-            if (currentPill === 'free' && rLeased) ok = false;
-            if (ok) {
-              matches.push(card);
-            } else {
-              card.style.display = 'none';
+            if (gridEl) {
+              gridEl.innerHTML = list.map(renderProblemCard).join('');
             }
-          });
-
-          var shownCount = 0;
-          matches.forEach(function(card, idx){
-            var show = idx < visibleLimit;
-            card.style.display = show ? '' : 'none';
-            if (show) shownCount++;
-          });
-
-          if (emptyEl) emptyEl.style.display = matches.length === 0 ? '' : 'none';
-          if (countLabel) {
-            countLabel.textContent = 'Showing ' + shownCount + ' of ' + matches.length + ' matching (' + cards.length + ' total)';
-          }
-          if (loadMoreBtn) {
-            var rem = matches.length - shownCount;
-            if (rem > 0) {
-              loadMoreBtn.style.display = '';
-              loadMoreBtn.textContent = 'Show ' + Math.min(PAGE_SIZE, rem) + ' more (' + rem + ' remaining)';
-            } else {
-              loadMoreBtn.style.display = 'none';
+            if (emptyEl) {
+              emptyEl.style.display = list.length === 0 ? 'block' : 'none';
             }
+            if (countLabel) {
+              var startIdx = total === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+              var endIdx = (currentPage - 1) * PAGE_SIZE + list.length;
+              countLabel.textContent = total === 0
+                ? '0 matching problems'
+                : 'Showing ' + startIdx + '–' + endIdx + ' of ' + total.toLocaleString('en-US') + ' matching (Page ' + currentPage + ' of ' + totalPages + ')';
+            }
+            if (paginationBar) {
+              paginationBar.style.display = total > 0 ? 'flex' : 'none';
+            }
+            if (pageSummary) {
+              pageSummary.textContent = 'Page ' + currentPage + ' of ' + totalPages + ' · ' + total.toLocaleString('en-US') + ' matching';
+            }
+            if (prevBtn) prevBtn.disabled = currentPage <= 1;
+            if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+            if (scrollToExplorer && gridEl) {
+              var section = document.getElementById('problems');
+              if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
           }
         }
 
-        if (searchInput) searchInput.addEventListener('input', function(){ renderExplorer(true); });
-        if (fieldSelect) fieldSelect.addEventListener('change', function(){ renderExplorer(true); });
-        if (sortSelect) sortSelect.addEventListener('change', function(){ renderExplorer(true); });
+        if (searchInput) {
+          searchInput.addEventListener('input', function(){
+            if (searchTimer) clearTimeout(searchTimer);
+            searchTimer = setTimeout(function(){ fetchProblems(1, false); }, 220);
+          });
+        }
+        if (fieldSelect) fieldSelect.addEventListener('change', function(){ fetchProblems(1, false); });
+        if (familySelect) familySelect.addEventListener('change', function(){ fetchProblems(1, false); });
+        if (sortSelect) sortSelect.addEventListener('change', function(){ fetchProblems(1, false); });
         pillBtns.forEach(function(btn){
           btn.addEventListener('click', function(){
             currentPill = btn.getAttribute('data-prob-pill') || 'all';
             pillBtns.forEach(function(b){ b.classList.toggle('active', b === btn); });
-            renderExplorer(true);
+            fetchProblems(1, false);
           });
         });
-        if (loadMoreBtn) {
-          loadMoreBtn.addEventListener('click', function(){
-            visibleLimit += PAGE_SIZE;
-            renderExplorer(false);
+        if (prevBtn) {
+          prevBtn.addEventListener('click', function(){
+            if (currentPage > 1) fetchProblems(currentPage - 1, true);
           });
         }
-        renderExplorer(true);
+        if (nextBtn) {
+          nextBtn.addEventListener('click', function(){
+            if (currentPage < totalPages) fetchProblems(currentPage + 1, true);
+          });
+        }
 
         var currentWindow = ${JSON.stringify(initialWindow)};
         var currentWc = ${JSON.stringify(initialWc)};

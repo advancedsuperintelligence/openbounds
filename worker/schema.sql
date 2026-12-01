@@ -23,6 +23,12 @@ CREATE TABLE IF NOT EXISTS problems (
   difficulty INTEGER DEFAULT 50
 );
 
+CREATE INDEX IF NOT EXISTS idx_problems_field ON problems(field);
+CREATE INDEX IF NOT EXISTS idx_problems_family ON problems(family);
+CREATE INDEX IF NOT EXISTS idx_problems_difficulty ON problems(difficulty);
+CREATE INDEX IF NOT EXISTS idx_problems_status ON problems(status);
+CREATE INDEX IF NOT EXISTS idx_problems_bounty ON problems(multiplier DESC, bounty_multiplier DESC);
+
 CREATE TABLE IF NOT EXISTS credits (
   pr INTEGER PRIMARY KEY,
   problem_id TEXT NOT NULL,

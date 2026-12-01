@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-01T00:00:00Z",
+  "curator": "advancedsuperintelligence",
+  "families": [
+    {
+      "family": "covering-array",
+      "verifier": "covering_array",
+      "field": "Combinatorial Design",
+      "objective": "minimize",
+      "unit": "rows",
+      "impact": "Zero-bug aerospace, medical & chip testing",
+      "grid": [
+        {"t": 2, "k_min": 6, "k_max": 250, "v_min": 2, "v_max": 12},
+        {"t": 3, "k_min": 6, "k_max": 80, "v_min": 2, "v_max": 5},
+        {"t": 4, "k_min": 6, "k_max": 40, "v_min": 2, "v_max": 3}
+      ]
+    },
+    {
+      "family": "constant-weight-code",
+      "verifier": "cwcode",
+      "field": "Coding Theory",
+      "objective": "maximize",
+      "unit": "codewords",
+      "impact": "Satellite, 5G & fault-tolerant memory codes",
+      "grid": {
+        "n_min": 10,
+        "n_max": 44,
+        "d_values": [4, 6, 8, 10]
+      }
+    },
+    {
+      "family": "binary-code",
+      "verifier": "binary_code",
+      "field": "Coding Theory",
+      "objective": "maximize",
+      "unit": "codewords",
+      "impact": "Deep-space telemetry, ECC memory & 5G channel coding",
+      "grid": {
+        "n_min": 10,
+        "n_max": 64,
+        "d_min": 3,
+        "d_max": 20
+      }
+    },
+    {
+      "family": "labs",
+      "verifier": "labs",
+      "field": "Signal Processing",
+      "objective": "minimize",
+      "unit": "energy",
+      "impact": "Radar, sonar & 5G pulse compression",
+      "grid": {
+        "n_min": 20,
+        "n_max": 520
+      }
+    },
+    {
+      "family": "sidon",
+      "verifier": "sidon",
+      "field": "Additive Combinatorics",
+      "objective": "maximize",
+      "unit": "elements",
+      "impact": "Interference-free wireless frequency allocation",
+      "grid": {
+        "ranges": [
+          [200, 5000, 20],
+          [5050, 25000, 50],
+          [25125, 100000, 125]
+        ]
+      }
+    },
+    {
+      "family": "apfree",
+      "verifier": "apfree",
+      "field": "Additive Combinatorics",
+      "objective": "maximize",
+      "unit": "elements",
+      "impact": "Additive number theory & fast matrix multiplication",
+      "grid": {
+        "ranges": [
+          [200, 5000, 20],
+          [5050, 25000, 50],
+          [25125, 100000, 125]
+        ]
+      }
+    },
+    {
+      "family": "b3-set",
+      "verifier": "b3_set",
+      "field": "Additive Combinatorics",
+      "objective": "maximize",
+      "unit": "elements",
+      "impact": "Multi-user interference-free channel coding",
+      "grid": {
+        "ranges": [
+          [200, 2000, 20],
+          [2050, 10000, 50],
+          [10125, 50000, 125]
+        ]
+      }
+    },
+    {
+      "family": "dts",
+      "verifier": "dts",
+      "field": "Coding Theory",
+      "objective": "minimize",
+      "unit": "length",
+      "impact": "Fiber-optic CDMA & convolutional error codes",
+      "grid": {
+        "m_min": 3,
+        "m_max": 25,
+        "k_min": 3,
+        "k_max": 10
+      }
+    },
+    {
+      "family": "golomb",
+      "verifier": "golomb",
+      "field": "Combinatorial Design",
+      "objective": "minimize",
+      "unit": "length",
+      "impact": "Radio astronomy interferometry & phased arrays",
+      "grid": {
+        "m_min": 16,
+        "m_max": 200
+      }
+    },
+    {
+      "family": "ramsey",
+      "verifier": "ramsey",
+      "field": "Ramsey Theory",
+      "objective": "maximize",
+      "unit": "vertices",
+      "impact": "Network resilience & fault-tolerant topology",
+      "grid": {
+        "s_min": 3,
+        "s_max": 8,
+        "t_max": 20
+      }
+    }
+  ]
+}
