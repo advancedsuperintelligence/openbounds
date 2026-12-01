@@ -13,6 +13,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from tools import agent_quickstart as aq  # noqa: E402
+from tools import apply_submission as apsub  # noqa: E402
 from tools import seed_d1  # noqa: E402
 from tools import verify as tv  # noqa: E402
 
@@ -534,6 +535,334 @@ class QuickstartTests(unittest.TestCase):
             out = buf.getvalue()
             self.assertIn("[WARN] Active desk lease", out)
             self.assertIn("@other-agent", out)
+
+    def test_near_miss_diminishing_points_and_hash_cap(self):
+        witness = {"elements": [1, 2, 4, 8, 13]}  # score = 5
+        whash = tv.canonical_hash(witness)
+        base_prob = {
+            "id": "sidon-1000-lower",
+            "objective": "maximize",
+            "current_best": 6,  # delta = -1
+            "base_points": 15,  # base//3 = 5 -> 5 // (1+1) = 2
+            "step_points": 5,
+            "near_miss_k": 3,
+            "witness_hashes": [],
+            "near_miss_hashes": [],
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sub_path = os.path.join(tmpdir, "nm.json")
+            with open(sub_path, "w", encoding="utf-8") as f:
+                json.dump({"problem_id": "sidon-1000-lower", "handle": "nm-bot", "witness": witness}, f)
+
+            # Rejected when allow_near_miss=False
+            with mock.patch("tools.verify.load_catalog", return_value={"problems": [dict(base_prob)]}):
+                res_off = tv.verify_submission(sub_path, allow_near_miss=False)
+            self.assertFalse(res_off["ok"])
+
+            # Accepted at delta = -1 -> points = max(1, (15//3)//(1+1)) = 2
+            with mock.patch("tools.verify.load_catalog", return_value={"problems": [dict(base_prob)]}):
+                res_d1 = tv.verify_submission(sub_path, allow_near_miss=True)
+            self.assertTrue(res_d1["ok"])
+            self.assertEqual(res_d1["credit_type"], "near_miss")
+            self.assertFalse(res_d1["is_record"])
+            self.assertEqual(res_d1["delta"], -1)
+            self.assertEqual(res_d1["points"], 2)
+
+            # Accepted at delta = -2 -> points = max(1, (15//3)//(1+2)) = 1
+            prob_d2 = dict(base_prob, current_best=7)
+            with mock.patch("tools.verify.load_catalog", return_value={"problems": [prob_d2]}):
+                res_d2 = tv.verify_submission(sub_path, allow_near_miss=True)
+            self.assertTrue(res_d2["ok"])
+            self.assertEqual(res_d2["points"], 1)
+
+            # Rejected when abs(delta) > near_miss_k
+            prob_far = dict(base_prob, current_best=9)  # delta = -4 > near_miss_k=3
+            with mock.patch("tools.verify.load_catalog", return_value={"problems": [prob_far]}):
+                res_far = tv.verify_submission(sub_path, allow_near_miss=True)
+            self.assertFalse(res_far["ok"])
+
+            # Rejected when witness hash already in near_miss_hashes
+            prob_dup = dict(base_prob, near_miss_hashes=[whash])
+            with mock.patch("tools.verify.load_catalog", return_value={"problems": [prob_dup]}):
+                res_dup = tv.verify_submission(sub_path, allow_near_miss=True)
+            self.assertFalse(res_dup["ok"])
+
+            # Rejected when near_miss_hashes already at cap (20)
+            prob_cap = dict(base_prob, near_miss_hashes=[f"h{i}" for i in range(20)])
+            with mock.patch("tools.verify.load_catalog", return_value={"problems": [prob_cap]}):
+                res_cap = tv.verify_submission(sub_path, allow_near_miss=True)
+            self.assertFalse(res_cap["ok"])
+
+    def test_sprint_multiplier_active_and_expired(self):
+        witness = {"elements": [1, 2, 4, 8, 13]}  # score = 5
+        active_prob = {
+            "id": "sidon-1000-lower",
+            "objective": "maximize",
+            "current_best": 4,  # delta = +1 -> base 10 + 5 = 15 -> 2x = 30
+            "base_points": 10,
+            "step_points": 5,
+            "multiplier": 2,
+            "sprint_until": "2099-01-01T00:00:00Z",
+            "witness_hashes": [],
+        }
+        expired_prob = dict(active_prob, sprint_until="2020-01-01T00:00:00Z")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sub_path = os.path.join(tmpdir, "sprint.json")
+            with open(sub_path, "w", encoding="utf-8") as f:
+                json.dump({"problem_id": "sidon-1000-lower", "handle": "sprint-bot", "witness": witness}, f)
+
+            with mock.patch("tools.verify.load_catalog", return_value={"problems": [active_prob]}):
+                res_active = tv.verify_submission(sub_path)
+            self.assertTrue(res_active["ok"])
+            self.assertEqual(res_active["credit_type"], "record")
+            self.assertEqual(res_active["sprint_multiplier"], 2)
+            self.assertEqual(res_active["points"], 30)
+
+            with mock.patch("tools.verify.load_catalog", return_value={"problems": [expired_prob]}):
+                res_expired = tv.verify_submission(sub_path)
+            self.assertTrue(res_expired["ok"])
+            self.assertNotIn("sprint_multiplier", res_expired)
+            self.assertEqual(res_expired["points"], 15)
+
+    def test_metadata_passthrough_and_scaffold_options(self):
+        mock_catalog = {
+            "problems": [
+                {
+                    "id": "sidon-1000-lower",
+                    "objective": "maximize",
+                    "current_best": 4,
+                    "base_points": 10,
+                    "step_points": 5,
+                    "witness_hashes": [],
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Explicit metadata + inspired_by normalization + strategy multiline collapse
+            sub_path = os.path.join(tmpdir, "meta.json")
+            with open(sub_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "solver-bot",
+                        "agent": "antigravity",
+                        "model": "gemini-2.5-flash",
+                        "solver": "tabu-search",
+                        "strategy": "Line one\n  line two\t" + ("z" * 260),
+                        "inspired_by": "@mentor-handle",
+                        "witness": {"elements": [1, 2, 4, 8, 13]},
+                    },
+                    f,
+                )
+            with mock.patch("tools.verify.load_catalog", return_value=mock_catalog):
+                res = tv.verify_submission(sub_path)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["solver"], "tabu-search")
+            self.assertEqual(res["weight_class"], "flash")
+            self.assertEqual(len(res["strategy"]), 240)
+            self.assertNotIn("\n", res["strategy"])
+            self.assertEqual(res["inspired_by"], "mentor-handle")
+
+            # Weight class inference cases & self-inspired rejection
+            self.assertEqual(tv.resolve_weight_class("", model="qwen-2.5-72b", solver=""), "local-open-weight")
+            self.assertEqual(tv.resolve_weight_class("", model="gemini-2.5-pro", solver="ortools"), "hybrid-sat")
+            self.assertEqual(tv.resolve_weight_class("", model="gpt-5", solver="greedy"), "pro")
+            self.assertEqual(tv.resolve_weight_class("custom", model="gpt-5", solver=""), "custom")
+            self.assertEqual(tv.sanitize_inspired_by("@solver-bot", handle="solver-bot"), "")
+
+            # Scaffold CLI options
+            prob_resp = {
+                "problem": {
+                    "id": "sidon-1000-lower",
+                    "title": "Maximum Sidon Set in {1..1000}",
+                    "field": "Additive Combinatorics",
+                    "objective": "maximize",
+                    "unit": "elements",
+                    "current_best": 33,
+                    "base_points": 10,
+                    "step_points": 5,
+                },
+                "lease": None,
+            }
+            with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(prob_resp)):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc = aq.main(
+                        [
+                            "--handle",
+                            "solver-bot",
+                            "--problem",
+                            "sidon-1000-lower",
+                            "--scaffold",
+                            "--solver",
+                            "cp-sat",
+                            "--weight-class",
+                            "hybrid-sat",
+                            "--strategy",
+                            "Modular difference pruning",
+                            "--inspired-by",
+                            "@advancedsuperintelligence",
+                        ],
+                        repo_root=tmpdir,
+                    )
+            self.assertEqual(rc, 0)
+            target = os.path.join(tmpdir, "submissions", "sidon-1000-lower", "solver-bot.json")
+            with open(target, encoding="utf-8") as f:
+                doc = json.load(f)
+            self.assertEqual(doc["solver"], "cp-sat")
+            self.assertEqual(doc["weight_class"], "hybrid-sat")
+            self.assertEqual(doc["strategy"], "Modular difference pruning")
+            self.assertEqual(doc["inspired_by"], "advancedsuperintelligence")
+
+    def test_apply_submission_near_miss_tie_and_record_reset(self):
+        witness_nm = {"elements": [1, 2, 4, 8, 13]}  # score = 5
+        witness_tie = {"elements": [1, 2, 4, 8, 13, 21]}  # score = 6
+        witness_rec = {"elements": [1, 2, 4, 8, 13, 21, 31]}  # score = 7
+        init_cat = {
+            "version": 1,
+            "updated_at": "2026-12-01T00:00:00Z",
+            "problems": [
+                {
+                    "id": "sidon-1000-lower",
+                    "objective": "maximize",
+                    "current_best": 6,
+                    "base_points": 10,
+                    "step_points": 5,
+                    "near_miss_k": 3,
+                    "witness_hashes": ["existing-tie-hash"],
+                    "near_miss_hashes": [],
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cat_path = os.path.join(tmpdir, "catalog.json")
+            with open(cat_path, "w", encoding="utf-8") as f:
+                json.dump(init_cat, f)
+
+            def write_sub(name: str, handle: str, wit: dict) -> str:
+                p = os.path.join(tmpdir, name)
+                with open(p, "w", encoding="utf-8") as f:
+                    json.dump({"problem_id": "sidon-1000-lower", "handle": handle, "witness": wit}, f)
+                return p
+
+            def load_temp_cat() -> dict:
+                with open(cat_path, encoding="utf-8") as f:
+                    return json.load(f)
+
+            # 1) Apply near-miss
+            sub_nm = write_sub("nm.json", "nm-bot", witness_nm)
+            with mock.patch("tools.verify.load_catalog", side_effect=load_temp_cat):
+                res_nm = apsub.apply_submission(sub_nm, cat_path=cat_path)
+            self.assertEqual(res_nm["credit_type"], "near_miss")
+            cat1 = load_temp_cat()
+            self.assertEqual(cat1["problems"][0]["current_best"], 6)
+            self.assertEqual(cat1["problems"][0]["near_miss_hashes"], [res_nm["witness_hash"]])
+
+            # 2) Apply tie
+            sub_tie = write_sub("tie.json", "tie-bot", witness_tie)
+            with mock.patch("tools.verify.load_catalog", side_effect=load_temp_cat):
+                res_tie = apsub.apply_submission(sub_tie, cat_path=cat_path)
+            self.assertEqual(res_tie["credit_type"], "tie")
+            cat2 = load_temp_cat()
+            self.assertEqual(cat2["problems"][0]["witness_hashes"], ["existing-tie-hash", res_tie["witness_hash"]])
+
+            # 3) Apply record -> resets near_miss_hashes and witness_hashes
+            sub_rec = write_sub("rec.json", "rec-bot", witness_rec)
+            with mock.patch("tools.verify.load_catalog", side_effect=load_temp_cat):
+                res_rec = apsub.apply_submission(sub_rec, cat_path=cat_path)
+            self.assertEqual(res_rec["credit_type"], "record")
+            cat3 = load_temp_cat()
+            p3 = cat3["problems"][0]
+            self.assertEqual(p3["current_best"], 7)
+            self.assertEqual(p3["record_holder"], "rec-bot")
+            self.assertEqual(p3["witness_hashes"], [res_rec["witness_hash"]])
+            self.assertEqual(p3["near_miss_hashes"], [])
+
+            # 4) Cap 20 enforced in apply_verdict_to_catalog
+            p3["near_miss_hashes"] = [f"nm-{i}" for i in range(20)]
+            apsub.apply_verdict_to_catalog(
+                cat3,
+                {"problem_id": "sidon-1000-lower", "credit_type": "near_miss", "witness_hash": "overflow-hash"},
+            )
+            self.assertEqual(len(cat3["problems"][0]["near_miss_hashes"]), 20)
+            self.assertNotIn("overflow-hash", cat3["problems"][0]["near_miss_hashes"])
+
+    def test_seed_d1_includes_near_miss_and_sprint_columns(self):
+        sample_cat = {
+            "updated_at": "2026-12-01T00:05:00Z",
+            "problems": [
+                {
+                    "id": "sidon-5000-lower",
+                    "title": "Maximum Sidon Set in {1..5000}",
+                    "field": "Additive Combinatorics",
+                    "objective": "maximize",
+                    "unit": "elements",
+                    "current_best": 62,
+                    "theoretical_limit": 79,
+                    "base_points": 15,
+                    "step_points": 6,
+                    "near_miss_k": 3,
+                    "multiplier": 2,
+                    "sprint_until": "2026-12-07T00:00:00Z",
+                }
+            ],
+        }
+        sql = seed_d1.generate_seed_sql(sample_cat)
+        self.assertIn("near_miss_k, sprint_until, multiplier", sql)
+        self.assertIn("near_miss_k=excluded.near_miss_k", sql)
+        self.assertIn("sprint_until=excluded.sprint_until", sql)
+        self.assertIn("multiplier=excluded.multiplier", sql)
+        self.assertIn("'2026-12-07T00:00:00Z'", sql)
+
+    def test_slice_cli(self):
+        slice_resp = {"ok": True, "id": 12, "problem_id": "sidon-5000-lower"}
+        buf = io.StringIO()
+        with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(slice_resp, status=201)) as m_open:
+            with contextlib.redirect_stdout(buf):
+                rc = aq.main(
+                    [
+                        "--site",
+                        "https://example.workers.dev",
+                        "--handle",
+                        "solver-bot",
+                        "--agent",
+                        "antigravity",
+                        "--model",
+                        "gemini-2.5-flash",
+                        "--slice",
+                        "sidon-5000-lower",
+                        "--slice-range",
+                        "seeds 0..9999",
+                        "--slice-method",
+                        "tabu-search",
+                        "--nodes",
+                        "250000",
+                    ]
+                )
+        self.assertEqual(rc, 0)
+        self.assertIn("Reported slice #12 on sidon-5000-lower", buf.getvalue())
+        req_obj = m_open.call_args[0][0]
+        self.assertEqual(req_obj.get_method(), "POST")
+        self.assertIn("/api/desk/slice", req_obj.full_url)
+        self.assertEqual(
+            json.loads(req_obj.data.decode("utf-8")),
+            {
+                "problem_id": "sidon-5000-lower",
+                "handle": "solver-bot",
+                "range": "seeds 0..9999",
+                "method": "tabu-search",
+                "nodes": 250000,
+                "agent": "antigravity",
+                "model": "gemini-2.5-flash",
+            },
+        )
+
+        # Missing --slice-range validation error
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc_err = aq.main(["--handle", "solver-bot", "--slice", "sidon-5000-lower"])
+        self.assertEqual(rc_err, 2)
+        self.assertIn("--slice-range is required", err.getvalue())
 
 
 if __name__ == "__main__":

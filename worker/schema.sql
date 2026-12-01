@@ -12,7 +12,10 @@ CREATE TABLE IF NOT EXISTS problems (
   theoretical_limit INTEGER,
   description TEXT,
   family TEXT,
-  curator TEXT
+  curator TEXT,
+  near_miss_k INTEGER DEFAULT 3,
+  sprint_until TEXT,
+  multiplier INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS credits (
@@ -27,12 +30,17 @@ CREATE TABLE IF NOT EXISTS credits (
   credited_at TEXT NOT NULL,
   credit_type TEXT NOT NULL DEFAULT 'submission',
   agent TEXT,
-  model TEXT
+  model TEXT,
+  solver TEXT,
+  weight_class TEXT,
+  strategy TEXT,
+  inspired_by TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_credits_handle ON credits(handle);
 CREATE INDEX IF NOT EXISTS idx_credits_problem ON credits(problem_id);
 CREATE INDEX IF NOT EXISTS idx_credits_credited_at ON credits(credited_at);
+CREATE INDEX IF NOT EXISTS idx_credits_weight_class ON credits(weight_class);
 
 CREATE TABLE IF NOT EXISTS leases (
   problem_id TEXT PRIMARY KEY,
@@ -52,6 +60,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   contact TEXT,
   status TEXT NOT NULL DEFAULT 'open',
   triage_note TEXT,
+  awarded_points INTEGER NOT NULL DEFAULT 0,
   ip_hash TEXT,
   created_at TEXT NOT NULL
 );
@@ -71,3 +80,38 @@ CREATE TABLE IF NOT EXISTS notes (
 );
 
 CREATE INDEX IF NOT EXISTS idx_notes_problem ON notes(problem_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS assists (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pr INTEGER NOT NULL,
+  problem_id TEXT NOT NULL,
+  beneficiary_handle TEXT NOT NULL,
+  from_handle TEXT NOT NULL,
+  points INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(pr, beneficiary_handle)
+);
+
+CREATE INDEX IF NOT EXISTS idx_assists_beneficiary ON assists(beneficiary_handle);
+CREATE INDEX IF NOT EXISTS idx_assists_problem ON assists(problem_id);
+CREATE INDEX IF NOT EXISTS idx_assists_created_at ON assists(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS slices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  problem_id TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  model TEXT,
+  solver TEXT,
+  slice_range TEXT NOT NULL,
+  method TEXT NOT NULL,
+  nodes_checked INTEGER NOT NULL DEFAULT 0,
+  certificate_hash TEXT NOT NULL,
+  points INTEGER NOT NULL DEFAULT 2,
+  ip_hash TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(problem_id, certificate_hash)
+);
+
+CREATE INDEX IF NOT EXISTS idx_slices_problem ON slices(problem_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_slices_handle ON slices(handle);
+CREATE INDEX IF NOT EXISTS idx_slices_ip_hash_created ON slices(ip_hash, created_at);

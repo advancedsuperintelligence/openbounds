@@ -2,9 +2,10 @@
 """Unified OpenBounds submission verifier.
 
 Usage:
-  python tools/verify.py submissions/<problem_id>/<handle>.json [--allow-tie]
+  python tools/verify.py submissions/<problem_id>/<handle>.json [--allow-tie] [--allow-near-miss]
 """
 import argparse
+import datetime
 import hashlib
 import importlib.util
 import json
@@ -15,14 +16,83 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HANDLE_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 META_DISALLOWED_RE = re.compile(r"[^A-Za-z0-9._:/ -]")
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+ALLOWED_WEIGHT_CLASSES = frozenset({"flash", "pro", "local-open-weight", "hybrid-sat", "custom"})
+HYBRID_SAT_RE = re.compile(r"(?:^|[^a-z])(sat|pysat|ortools|or-tools|ilp|milp|cp-sat|cpsat|hybrid)(?:$|[^a-z])")
+LOCAL_OPEN_RE = re.compile(r"(?:^|[^a-z])(local|ollama|qwen|llama|deepseek)(?:$|[^a-z0-9])")
+FLASH_RE = re.compile(r"(?:^|[^a-z])(flash|lite|mini)(?:$|[^a-z])")
+NEAR_MISS_HASH_CAP = 20
 
 
 def sanitize_meta(value: object, max_len: int = 64) -> str:
-    """Sanitize optional attribution metadata (agent/model) to safe chars and length."""
+    """Sanitize optional attribution metadata (agent/model/solver) to safe chars and length."""
     if not isinstance(value, str):
         return ""
     cleaned = META_DISALLOWED_RE.sub("", value.strip()).strip()
     return cleaned[:max_len].strip()
+
+
+def sanitize_strategy(value: object, max_len: int = 240) -> str:
+    """Sanitize optional strategy summary into a single stripped line up to max_len chars."""
+    if not isinstance(value, str):
+        return ""
+    cleaned = CONTROL_CHARS_RE.sub(" ", value)
+    single_line = " ".join(cleaned.split())
+    return single_line[:max_len].strip()
+
+
+def sanitize_inspired_by(value: object, handle: str = "") -> str:
+    """Normalize optional inspired_by handle, stripping leading '@' and rejecting self-links."""
+    if not isinstance(value, str):
+        return ""
+    cand = value.strip()
+    if cand.startswith("@"):
+        cand = cand[1:].strip()
+    if not cand or not HANDLE_RE.match(cand):
+        return ""
+    if handle and cand.lower() == handle.lower():
+        return ""
+    return cand
+
+
+def resolve_weight_class(raw_value: object, model: str = "", solver: str = "") -> str:
+    """Validate explicit weight_class or auto-infer it from model/solver metadata."""
+    if isinstance(raw_value, str):
+        cleaned = sanitize_meta(raw_value, max_len=32).lower()
+        if cleaned in ALLOWED_WEIGHT_CLASSES:
+            return cleaned
+
+    hint = f"{model} {solver}".lower()
+    if HYBRID_SAT_RE.search(hint):
+        return "hybrid-sat"
+    if LOCAL_OPEN_RE.search(hint):
+        return "local-open-weight"
+    if FLASH_RE.search(hint):
+        return "flash"
+    if model:
+        return "pro"
+    return ""
+
+
+def active_sprint_multiplier(problem: dict, now: datetime.datetime | None = None) -> int:
+    """Return active sprint multiplier (>1) when sprint_until is a future UTC ISO timestamp."""
+    mult = problem.get("multiplier", 1)
+    if not isinstance(mult, int) or isinstance(mult, bool) or mult <= 1:
+        return 1
+    sprint_until = problem.get("sprint_until")
+    if not isinstance(sprint_until, str) or not sprint_until.strip():
+        return 1
+    raw = sprint_until.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        until_dt = datetime.datetime.fromisoformat(raw)
+    except ValueError:
+        return 1
+    if until_dt.tzinfo is None:
+        until_dt = until_dt.replace(tzinfo=datetime.timezone.utc)
+    now_utc = now or datetime.datetime.now(datetime.timezone.utc)
+    return mult if until_dt > now_utc else 1
 
 
 def canonical_hash(witness: dict) -> str:
@@ -45,7 +115,12 @@ def load_verifier(problem_id: str):
     return mod.verify
 
 
-def compute_points(problem: dict, score: int, is_tie: bool = False) -> tuple[int, int]:
+def compute_points(
+    problem: dict,
+    score: int,
+    is_tie: bool = False,
+    is_near_miss: bool = False,
+) -> tuple[int, int]:
     best = problem["current_best"]
     obj = problem["objective"]
     delta = (score - best) if obj == "maximize" else (best - score)
@@ -55,10 +130,13 @@ def compute_points(problem: dict, score: int, is_tie: bool = False) -> tuple[int
     if delta == 0 and is_tie:
         tie_pts = max(1, problem["base_points"] // 4)
         return tie_pts, 0
+    if delta < 0 and is_near_miss:
+        nm_pts = max(1, (problem["base_points"] // 3) // (1 + abs(delta)))
+        return nm_pts, delta
     return 0, delta
 
 
-def verify_submission(sub_path: str, allow_tie: bool = False) -> dict:
+def verify_submission(sub_path: str, allow_tie: bool = False, allow_near_miss: bool = False) -> dict:
     with open(sub_path, encoding="utf-8") as f:
         sub = json.load(f)
 
@@ -66,6 +144,10 @@ def verify_submission(sub_path: str, allow_tie: bool = False) -> dict:
     handle = sub.get("handle", "")
     agent = sanitize_meta(sub.get("agent", ""))
     model = sanitize_meta(sub.get("model", ""))
+    solver = sanitize_meta(sub.get("solver", ""))
+    weight_class = resolve_weight_class(sub.get("weight_class", ""), model=model, solver=solver)
+    strategy = sanitize_strategy(sub.get("strategy", ""))
+    inspired_by = sanitize_inspired_by(sub.get("inspired_by", ""), handle=handle)
     witness = sub.get("witness")
     if not HANDLE_RE.match(handle):
         return {"ok": False, "reason": f"invalid handle: {handle!r}"}
@@ -83,13 +165,27 @@ def verify_submission(sub_path: str, allow_tie: bool = False) -> dict:
         return {"ok": False, "problem_id": problem_id, "handle": handle, "reason": msg}
 
     whash = canonical_hash(witness)
-    known_hashes = set(prob.get("witness_hashes", []))
+    known_hashes = set(prob.get("witness_hashes") or [])
+    near_miss_list = prob.get("near_miss_hashes") or []
+    near_miss_hashes = set(near_miss_list)
     best = prob["current_best"]
     obj = prob["objective"]
     beats = (score > best) if obj == "maximize" else (score < best)
     ties = score == best
+    raw_delta = (score - best) if obj == "maximize" else (best - score)
+    near_miss_k = prob.get("near_miss_k", 3)
 
-    if not beats and not (allow_tie and ties and whash not in known_hashes):
+    is_tie = allow_tie and ties and whash not in known_hashes
+    is_near_miss = (
+        allow_near_miss
+        and not beats
+        and not ties
+        and abs(raw_delta) <= near_miss_k
+        and whash not in near_miss_hashes
+        and len(near_miss_list) < NEAR_MISS_HASH_CAP
+    )
+
+    if not beats and not is_tie and not is_near_miss:
         cmp_word = ">" if obj == "maximize" else "<"
         return {
             "ok": False,
@@ -100,7 +196,12 @@ def verify_submission(sub_path: str, allow_tie: bool = False) -> dict:
             "reason": f"score {score} does not beat current_best {best} (need {cmp_word} {best})",
         }
 
-    pts, delta = compute_points(prob, score, is_tie=(ties and not beats))
+    credit_type = "record" if beats else ("tie" if is_tie else "near_miss")
+    pts, delta = compute_points(prob, score, is_tie=is_tie, is_near_miss=is_near_miss)
+    mult = active_sprint_multiplier(prob)
+    if mult > 1:
+        pts *= mult
+
     verdict = {
         "ok": True,
         "problem_id": problem_id,
@@ -110,14 +211,23 @@ def verify_submission(sub_path: str, allow_tie: bool = False) -> dict:
         "current_best": best,
         "delta": delta,
         "is_record": beats,
+        "credit_type": credit_type,
         "points": pts,
         "witness_hash": whash,
         "message": msg,
     }
-    if agent:
-        verdict["agent"] = agent
-    if model:
-        verdict["model"] = model
+    if mult > 1:
+        verdict["sprint_multiplier"] = mult
+    for key, val in (
+        ("agent", agent),
+        ("model", model),
+        ("solver", solver),
+        ("weight_class", weight_class),
+        ("strategy", strategy),
+        ("inspired_by", inspired_by),
+    ):
+        if val:
+            verdict[key] = val
     return verdict
 
 
@@ -125,8 +235,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("submission", help="Path to submission JSON")
     ap.add_argument("--allow-tie", action="store_true", help="Allow novel distinct witness tying current_best")
+    ap.add_argument(
+        "--allow-near-miss",
+        action="store_true",
+        help="Allow novel distinct near-miss witness within near_miss_k of current_best",
+    )
     args = ap.parse_args()
-    res = verify_submission(args.submission, allow_tie=args.allow_tie)
+    res = verify_submission(args.submission, allow_tie=args.allow_tie, allow_near_miss=args.allow_near_miss)
     print(json.dumps(res, indent=2))
     sys.exit(0 if res.get("ok") else 1)
 

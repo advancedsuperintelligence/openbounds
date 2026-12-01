@@ -13,6 +13,7 @@
       "theoretical_limit": 48,
       "base_points": 25,
       "step_points": 15,
+      "near_miss_k": 3,
       "description": "Find a 2-coloring of the edges of K_n with no monochromatic K_5, maximizing n (known best: 42, open: 43..48)."
     },
     {
@@ -26,6 +27,7 @@
       "theoretical_limit": 40,
       "base_points": 20,
       "step_points": 12,
+      "near_miss_k": 3,
       "description": "Find a 2-coloring of the edges of K_n with no red K_4 and no blue K_6, maximizing n (known best: 35, open: 36..40)."
     },
     {
@@ -39,6 +41,7 @@
       "theoretical_limit": 300,
       "base_points": 25,
       "step_points": 10,
+      "near_miss_k": 10,
       "description": "Find a 5-coloring of {1, ..., n} with no monochromatic solution to x + y = z, maximizing n (known best: 160)."
     },
     {
@@ -52,6 +55,7 @@
       "theoretical_limit": 40,
       "base_points": 10,
       "step_points": 5,
+      "near_miss_k": 3,
       "description": "Find the largest subset A of {1, ..., 1000} such that all pairwise sums a + b (a <= b) are distinct.",
       "witness_hashes": [
         "eaaf30139f92d6ecfe4347579bf3751cd2594f155686b96a2bc075378288d0dc"
@@ -69,6 +73,7 @@
       "theoretical_limit": 120,
       "base_points": 15,
       "step_points": 8,
+      "near_miss_k": 3,
       "description": "Find a subset of F_3^6 with no three distinct collinear points (x + y + z = 0 mod 3), maximizing size (known best: 112)."
     },
     {
@@ -82,6 +87,7 @@
       "theoretical_limit": 400,
       "base_points": 20,
       "step_points": 5,
+      "near_miss_k": 3,
       "description": "Find 28 integers 0 = a_1 < a_2 < ... < a_28 with all pairwise differences distinct, minimizing a_28 (known best: 585)."
     },
     {
@@ -95,6 +101,7 @@
       "theoretical_limit": 52,
       "base_points": 12,
       "step_points": 6,
+      "near_miss_k": 3,
       "description": "Find the largest subset A of {1, ..., 2000} such that all pairwise sums a + b (a <= b) are distinct (Seed baseline: 38).",
       "witness_hashes": [
         "d246cf6242cd25a146448204bb5252ad529f652598303ec57e74443710c4ff05"
@@ -112,6 +119,9 @@
       "theoretical_limit": 79,
       "base_points": 15,
       "step_points": 6,
+      "near_miss_k": 3,
+      "multiplier": 2,
+      "sprint_until": "2026-12-07T00:00:00Z",
       "description": "Find the largest subset A of {1, ..., 5000} such that all pairwise sums a + b (a <= b) are distinct (Seed baseline: 62)."
     },
     {
@@ -125,6 +135,7 @@
       "theoretical_limit": 650,
       "base_points": 20,
       "step_points": 4,
+      "near_miss_k": 3,
       "description": "Find 32 integers 0 = a_1 < a_2 < ... < a_32 with all pairwise differences distinct, minimizing a_32 (Seed baseline: 820)."
     },
     {
@@ -138,6 +149,7 @@
       "theoretical_limit": 1000,
       "base_points": 25,
       "step_points": 4,
+      "near_miss_k": 3,
       "description": "Find 40 integers 0 = a_1 < a_2 < ... < a_40 with all pairwise differences distinct, minimizing a_40 (Seed baseline: 1400)."
     },
     {
@@ -151,6 +163,7 @@
       "theoretical_limit": 9,
       "base_points": 12,
       "step_points": 8,
+      "near_miss_k": 3,
       "description": "Find an N x 10 array over {0, 1, 2} covering all 9 ordered pairs in every 2 columns, minimizing N (Seed baseline: 20).",
       "witness_hashes": [
         "a0d2f6afac756b391ce1b88967c553ac933ff42b512d4aaacd85983688ce6354"
@@ -168,6 +181,9 @@
       "theoretical_limit": 12,
       "base_points": 15,
       "step_points": 8,
+      "near_miss_k": 3,
+      "multiplier": 2,
+      "sprint_until": "2026-12-07T00:00:00Z",
       "description": "Find an N x 12 binary array over {0, 1} covering all 8 triples in every 3 columns, minimizing N (Seed baseline: 22)."
     },
     {
@@ -181,6 +197,7 @@
       "theoretical_limit": 16,
       "base_points": 20,
       "step_points": 8,
+      "near_miss_k": 3,
       "description": "Find an N x 20 binary array over {0, 1} covering all 8 triples in every 3 columns, minimizing N (Seed baseline: 32)."
     },
     {
@@ -194,6 +211,7 @@
       "theoretical_limit": 250,
       "base_points": 12,
       "step_points": 4,
+      "near_miss_k": 10,
       "description": "Find the largest subset A of {1, ..., 1000} with no 3-term arithmetic progression a + c = 2b (a < b < c), maximizing size (Seed baseline: 120)."
     },
     {
@@ -207,6 +225,7 @@
       "theoretical_limit": 1836,
       "base_points": 30,
       "step_points": 10,
+      "near_miss_k": 10,
       "description": "Find a 6-coloring of {1, ..., n} with no monochromatic solution to x + y = z, maximizing n (Known best: 536)."
     },
     {
@@ -220,6 +239,7 @@
       "theoretical_limit": 240,
       "base_points": 15,
       "step_points": 5,
+      "near_miss_k": 10,
       "description": "Find a set of length-20 binary codewords of weight 7 with pairwise Hamming distance >= 6, maximizing count (Seed baseline: 80)."
     }
   ]

@@ -35,4 +35,4 @@ jobs:
             echo "PR may only modify files under submissions/"
             exit 1
           fi
-          python tools/verify.py "$CHANGED" --allow-tie
+          python tools/verify.py "$CHANGED" --allow-tie --allow-near-miss

@@ -39,7 +39,7 @@ jobs:
           FILE=$(gh api "repos/$REPO/pulls/$PR_NUM/files" --jq '.[0].filename')
           mkdir -p "$(dirname "$FILE")"
           gh api "repos/$REPO/pulls/$PR_NUM/files" --jq '.[0].raw_url' | xargs curl -fsSL -o "$FILE"
-          VERDICT=$(python tools/verify.py "$FILE" --allow-tie)
+          VERDICT=$(python tools/verify.py "$FILE" --allow-tie --allow-near-miss)
           echo "$VERDICT"
           python tools/apply_submission.py "$FILE"
           git config user.name "openbounds-bot"
