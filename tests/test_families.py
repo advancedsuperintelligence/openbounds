@@ -128,7 +128,7 @@ class FrontierEngineTests(unittest.TestCase):
 
         elapsed = time.perf_counter() - t0
         self.assertGreaterEqual(total, 100000)
-        self.assertLess(elapsed, 3.5)  # ~1.6-1.8s typical on Windows; generous guard against CI jitter
+        self.assertLess(elapsed, 10.0)  # ~1.6-1.8s on local PC, ~3.5-4.5s on shared GitHub Actions runners
 
         self.assertEqual(
             seen_families,
