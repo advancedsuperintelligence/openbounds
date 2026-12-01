@@ -17,7 +17,7 @@ jobs:
           SITE_URL: ${{ vars.OPENBOUNDS_SITE }}
         run: |
           BASE="${SITE_URL:-https://openbounds.advancedsuperintelligence.workers.dev}"
-          curl -fsSL "$BASE/api/snapshot.jsonl" -o openbounds-cc0-latest.jsonl
+          curl -fsSL -A "OpenBounds-Snapshot-Bot/1.0 (+https://github.com/${{ github.repository }})" "$BASE/api/snapshot.jsonl" -o openbounds-cc0-latest.jsonl
           LINES=$(wc -l < openbounds-cc0-latest.jsonl)
           echo "Fetched $LINES JSONL records from $BASE/api/snapshot.jsonl"
           gzip -9 -c openbounds-cc0-latest.jsonl > openbounds-cc0-latest.jsonl.gz

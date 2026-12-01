@@ -109,16 +109,23 @@ CREATE INDEX IF NOT EXISTS idx_problems_family ON problems(family);
 CREATE INDEX IF NOT EXISTS idx_problems_difficulty ON problems(difficulty);
 CREATE INDEX IF NOT EXISTS idx_problems_status ON problems(status);
 CREATE INDEX IF NOT EXISTS idx_problems_bounty ON problems(multiplier DESC, bounty_multiplier DESC);
+CREATE INDEX IF NOT EXISTS idx_problems_bounty_mult ON problems(bounty_multiplier DESC, multiplier DESC);
+CREATE INDEX IF NOT EXISTS idx_problems_sprint_until ON problems(sprint_until);
+CREATE INDEX IF NOT EXISTS idx_problems_attempts ON problems(attempts_count);
 CREATE INDEX IF NOT EXISTS idx_credits_credited_at ON credits(credited_at);
+CREATE INDEX IF NOT EXISTS idx_credits_credited_desc ON credits(credited_at DESC, pr DESC);
 CREATE INDEX IF NOT EXISTS idx_credits_weight_class ON credits(weight_class);
 CREATE INDEX IF NOT EXISTS idx_leases_expires ON leases(expires_at);
 CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);
+CREATE INDEX IF NOT EXISTS idx_feedback_created_desc ON feedback(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_feedback_ip_hash_created ON feedback(ip_hash, created_at);
 CREATE INDEX IF NOT EXISTS idx_notes_problem ON notes(problem_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notes_created_at ON notes(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_assists_beneficiary ON assists(beneficiary_handle);
 CREATE INDEX IF NOT EXISTS idx_assists_problem ON assists(problem_id);
 CREATE INDEX IF NOT EXISTS idx_assists_created_at ON assists(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_slices_problem ON slices(problem_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_slices_created_at ON slices(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_slices_handle ON slices(handle);
 CREATE INDEX IF NOT EXISTS idx_slices_ip_hash_created ON slices(ip_hash, created_at);
 
@@ -172,3 +179,10 @@ CREATE TABLE IF NOT EXISTS external_bounties (
 );
 
 CREATE INDEX IF NOT EXISTS idx_external_bounties_problem ON external_bounties(problem_id, status);
+
+CREATE TABLE IF NOT EXISTS cron_runs (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  last_cron_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ok',
+  duration_ms INTEGER NOT NULL DEFAULT 0
+);

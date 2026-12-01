@@ -468,16 +468,20 @@ async function runHealthCheck(db: D1Database): Promise<HealthReport> {
   let lastCronAt: string | null = null;
 
   try {
-    const [probRow, credRow, witRow, cronRow] = await Promise.all([
+    const [probRow, credRow, witRow, cronRunRow, snapCronRow] = await Promise.all([
       db.prepare("SELECT COUNT(*) AS n FROM problems").first<{ n: number }>(),
       db.prepare("SELECT COUNT(*) AS n FROM credits").first<{ n: number }>(),
       db.prepare("SELECT COUNT(*) AS n FROM witnesses").first<{ n: number }>(),
+      db
+        .prepare("SELECT last_cron_at FROM cron_runs WHERE id = 1")
+        .first<{ last_cron_at: string | null }>()
+        .catch(() => null),
       db.prepare("SELECT MAX(created_at) AS last_cron FROM digest_snapshots").first<{ last_cron: string | null }>(),
     ]);
     problemsCount = probRow?.n ?? 0;
     creditsCount = credRow?.n ?? 0;
     witnessesCount = witRow?.n ?? 0;
-    lastCronAt = cronRow?.last_cron ?? null;
+    lastCronAt = cronRunRow?.last_cron_at ?? snapCronRow?.last_cron ?? null;
   } catch {
     d1Ok = false;
   }
@@ -2422,7 +2426,7 @@ function computeHeadroom(p: ProblemRow): number {
   return Math.abs(p.theoretical_limit - p.current_best);
 }
 
-function isProblemOpen(p: ProblemRow): boolean {
+function isProblemOpen(p: Pick<ProblemRow, "theoretical_limit" | "objective" | "current_best">): boolean {
   if (p.theoretical_limit === null || p.theoretical_limit === undefined) return true;
   if (p.objective === "maximize") return p.current_best < p.theoretical_limit;
   return p.current_best > p.theoretical_limit;
@@ -3758,111 +3762,170 @@ interface FrontierDigest {
   latest_snapshot: { period: string; created_at: string } | null;
 }
 
+type DigestProblemSummary = Pick<
+  ProblemRow,
+  "id" | "title" | "field" | "objective" | "current_best" | "theoretical_limit" | "unit" | "bounty_multiplier" | "multiplier" | "sprint_until" | "status"
+>;
+
 async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<FrontierDigest> {
-  const [probsRes, creditsRes, slicesRes, assistsCount, snapRow, analytics] = await Promise.all([
-    db.prepare("SELECT * FROM problems ORDER BY id ASC").all<ProblemRow>(),
+  const nowIso = new Date(nowMs).toISOString();
+  const { weekStartIso } = getUtcWeekBounds(nowMs);
+  const [
+    totalProbRow,
+    hofProbRow,
+    bountyProbsRes,
+    sprintProbsRes,
+    creditSummaryRow,
+    modelRowsRes,
+    wcRowsRes,
+    creditHybridRowsRes,
+    sliceHybridRowsRes,
+    tagRowsRes,
+    sliceStatsRow,
+    assistsCount,
+    snapRow,
+    weeklyLeaderRow,
+  ] = await Promise.all([
+    db.prepare("SELECT COUNT(*) AS n FROM problems").first<{ n: number }>(),
+    db.prepare("SELECT COUNT(*) AS n FROM problems WHERE status = 'hall_of_fame'").first<{ n: number }>(),
     db
       .prepare(
-        "SELECT pr, problem_id, handle, score, delta, is_record, points, witness_hash, credited_at, credit_type, agent, model, solver, weight_class, strategy, inspired_by, parent_witness, strategy_tags " +
-          "FROM credits ORDER BY credited_at DESC, pr DESC"
+        "SELECT id, title, field, objective, current_best, theoretical_limit, unit, bounty_multiplier, multiplier, sprint_until, status " +
+          "FROM problems " +
+          "WHERE bounty_multiplier > 1.0 AND COALESCE(status, 'active') != 'hall_of_fame' " +
+          "ORDER BY bounty_multiplier DESC, multiplier DESC LIMIT 25"
       )
-      .all<CreditRow>(),
+      .all<DigestProblemSummary>(),
     db
-      .prepare("SELECT id, problem_id, handle, model, solver, nodes_checked, points, created_at FROM slices")
-      .all<{ id: number; problem_id: string; handle: string; model: string | null; solver: string | null; nodes_checked: number; points: number; created_at: string }>(),
+      .prepare(
+        "SELECT id, title, field, objective, current_best, theoretical_limit, unit, bounty_multiplier, multiplier, sprint_until, status " +
+          "FROM problems WHERE sprint_until IS NOT NULL AND sprint_until > ? " +
+          "UNION ALL " +
+          "SELECT id, title, field, objective, current_best, theoretical_limit, unit, bounty_multiplier, multiplier, sprint_until, status " +
+          "FROM problems WHERE multiplier >= 2 AND COALESCE(sprint_until, '') = '' " +
+          "LIMIT 50"
+      )
+      .bind(nowIso)
+      .all<DigestProblemSummary>(),
+    db
+      .prepare(
+        "SELECT SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) = 'record' THEN 1 ELSE 0 END) AS records " +
+          "FROM credits"
+      )
+      .first<{ records: number | null }>(),
+    db
+      .prepare(
+        "SELECT " +
+          "COALESCE(NULLIF(TRIM(model), ''), 'unspecified') AS model, " +
+          "COUNT(*) AS credits, " +
+          "SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) = 'record' THEN 1 ELSE 0 END) AS records, " +
+          "COALESCE(SUM(points), 0) AS points " +
+          "FROM credits GROUP BY COALESCE(NULLIF(TRIM(model), ''), 'unspecified') ORDER BY points DESC, credits DESC"
+      )
+      .all<{ model: string; credits: number; records: number; points: number }>(),
+    db
+      .prepare(
+        "SELECT " +
+          "LOWER(COALESCE(NULLIF(TRIM(weight_class), ''), 'unspecified')) AS weight_class, " +
+          "COUNT(*) AS credits, " +
+          "SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) = 'record' THEN 1 ELSE 0 END) AS records, " +
+          "COALESCE(SUM(points), 0) AS points " +
+          "FROM credits GROUP BY LOWER(COALESCE(NULLIF(TRIM(weight_class), ''), 'unspecified')) ORDER BY points DESC, credits DESC"
+      )
+      .all<{ weight_class: string; credits: number; records: number; points: number }>(),
+    db
+      .prepare(
+        "SELECT " +
+          "COALESCE(NULLIF(TRIM(model), ''), 'unspecified') AS model, " +
+          "COALESCE(NULLIF(TRIM(solver), ''), 'direct') AS solver, " +
+          "COUNT(*) AS credits, " +
+          "SUM(CASE WHEN COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) = 'record' THEN 1 ELSE 0 END) AS records, " +
+          "COALESCE(SUM(points), 0) AS points " +
+          "FROM credits " +
+          "WHERE TRIM(COALESCE(model, '')) != '' OR TRIM(COALESCE(solver, '')) != '' " +
+          "GROUP BY COALESCE(NULLIF(TRIM(model), ''), 'unspecified'), COALESCE(NULLIF(TRIM(solver), ''), 'direct')"
+      )
+      .all<{ model: string; solver: string; credits: number; records: number; points: number }>(),
+    db
+      .prepare(
+        "SELECT " +
+          "COALESCE(NULLIF(TRIM(model), ''), 'unspecified') AS model, " +
+          "COALESCE(NULLIF(TRIM(solver), ''), 'slice-search') AS solver, " +
+          "COUNT(*) AS credits, " +
+          "COALESCE(SUM(points), 0) AS points " +
+          "FROM slices " +
+          "WHERE TRIM(COALESCE(model, '')) != '' OR TRIM(COALESCE(solver, '')) != '' " +
+          "GROUP BY COALESCE(NULLIF(TRIM(model), ''), 'unspecified'), COALESCE(NULLIF(TRIM(solver), ''), 'slice-search')"
+      )
+      .all<{ model: string; solver: string; credits: number; points: number }>(),
+    db
+      .prepare("SELECT strategy_tags FROM credits WHERE strategy_tags IS NOT NULL AND TRIM(strategy_tags) != '' ORDER BY credited_at DESC LIMIT 500")
+      .all<{ strategy_tags: string }>(),
+    db.prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(nodes_checked), 0) AS nodes FROM slices").first<{ cnt: number; nodes: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM assists").first<{ n: number }>(),
     db.prepare("SELECT period, created_at FROM digest_snapshots ORDER BY period DESC, id DESC LIMIT 1").first<{
       period: string;
       created_at: string;
     }>(),
-    loadArenaAnalytics(db, { window: "30d", nowMs }),
+    db
+      .prepare(
+        "SELECT LOWER(handle) AS handle_key, MIN(handle) AS handle, SUM(points) AS weekly_points " +
+          "FROM (" +
+          "  SELECT handle, points FROM credits WHERE credited_at >= ? " +
+          "  UNION ALL " +
+          "  SELECT beneficiary_handle AS handle, points FROM assists WHERE created_at >= ? " +
+          "  UNION ALL " +
+          "  SELECT handle, points FROM slices WHERE created_at >= ? " +
+          "  UNION ALL " +
+          "  SELECT handle, awarded_points AS points FROM feedback WHERE handle IS NOT NULL AND awarded_points > 0 AND status IN ('accepted', 'implemented', 'done') AND created_at >= ?" +
+          ") " +
+          "GROUP BY LOWER(handle) ORDER BY weekly_points DESC, handle_key ASC LIMIT 1"
+      )
+      .bind(weekStartIso, weekStartIso, weekStartIso, weekStartIso)
+      .first<{ handle_key: string; handle: string; weekly_points: number }>(),
   ]);
 
-  const modelMap = new Map<string, { model: string; credits: number; records: number; points: number }>();
-  const wcMap = new Map<string, { weight_class: string; label: string; credits: number; records: number; points: number }>();
   const hybridMap = new Map<string, { hybrid: string; model: string; solver: string; credits: number; records: number; points: number }>();
-  const tagMap = new Map<string, number>();
-  let recordCount = 0;
-
-  for (const c of creditsRes.results) {
-    const kind = resolveCreditType(c.credit_type, c.is_record);
-    const isRec = kind === "record" ? 1 : 0;
-    recordCount += isRec;
-    const pts = c.points || 0;
-
-    const modelKey = (c.model ?? "").trim() || "unspecified";
-    const mEntry = modelMap.get(modelKey) ?? { model: modelKey, credits: 0, records: 0, points: 0 };
-    mEntry.credits += 1;
-    mEntry.records += isRec;
-    mEntry.points += pts;
-    modelMap.set(modelKey, mEntry);
-
-    const wcKey = (c.weight_class ?? "").trim().toLowerCase() || "unspecified";
-    const wcEntry = wcMap.get(wcKey) ?? {
-      weight_class: wcKey,
-      label: WEIGHT_CLASS_LABELS[wcKey] ?? wcKey,
+  for (const r of creditHybridRowsRes.results) {
+    const hKey = `${r.model} + ${r.solver}`;
+    hybridMap.set(hKey, {
+      hybrid: hKey,
+      model: r.model,
+      solver: r.solver,
+      credits: Number(r.credits) || 0,
+      records: Number(r.records) || 0,
+      points: Number(r.points) || 0,
+    });
+  }
+  for (const r of sliceHybridRowsRes.results) {
+    const hKey = `${r.model} + ${r.solver}`;
+    const existing = hybridMap.get(hKey) ?? {
+      hybrid: hKey,
+      model: r.model,
+      solver: r.solver,
       credits: 0,
       records: 0,
       points: 0,
     };
-    wcEntry.credits += 1;
-    wcEntry.records += isRec;
-    wcEntry.points += pts;
-    wcMap.set(wcKey, wcEntry);
+    existing.credits += Number(r.credits) || 0;
+    existing.points += Number(r.points) || 0;
+    hybridMap.set(hKey, existing);
+  }
 
-    const mLabel = (c.model ?? "").trim();
-    const sLabel = (c.solver ?? "").trim();
-    if (mLabel || sLabel) {
-      const hModel = mLabel || "unspecified";
-      const hSolver = sLabel || "direct";
-      const hKey = `${hModel} + ${hSolver}`;
-      const hEntry = hybridMap.get(hKey) ?? {
-        hybrid: hKey,
-        model: hModel,
-        solver: hSolver,
-        credits: 0,
-        records: 0,
-        points: 0,
-      };
-      hEntry.credits += 1;
-      hEntry.records += isRec;
-      hEntry.points += pts;
-      hybridMap.set(hKey, hEntry);
-    }
-
-    for (const tag of parseStrategyTags(c.strategy_tags)) {
+  const tagMap = new Map<string, number>();
+  for (const row of tagRowsRes.results) {
+    for (const tag of parseStrategyTags(row.strategy_tags)) {
       tagMap.set(tag, (tagMap.get(tag) ?? 0) + 1);
     }
   }
 
-  let totalSliceNodes = 0;
-  for (const s of slicesRes.results) {
-    totalSliceNodes += s.nodes_checked || 0;
-    const mLabel = (s.model ?? "").trim();
-    const sLabel = (s.solver ?? "").trim();
-    if (mLabel || sLabel) {
-      const hModel = mLabel || "unspecified";
-      const hSolver = sLabel || "slice-search";
-      const hKey = `${hModel} + ${hSolver}`;
-      const hEntry = hybridMap.get(hKey) ?? {
-        hybrid: hKey,
-        model: hModel,
-        solver: hSolver,
-        credits: 0,
-        records: 0,
-        points: 0,
-      };
-      hEntry.credits += 1;
-      hEntry.points += s.points || 0;
-      hybridMap.set(hKey, hEntry);
-    }
-  }
+  const totalProblemsCount = Number(totalProbRow?.n ?? 0) || 0;
+  const hallOfFameCount = Number(hofProbRow?.n ?? 0) || 0;
+  const activeProblemsCount = Math.max(0, totalProblemsCount - hallOfFameCount);
+  const recordCount = Number(creditSummaryRow?.records ?? 0) || 0;
 
-  const activeProblems = probsRes.results.filter((p) => !isHallOfFame(p) && isProblemOpen(p));
-  const hallOfFameCount = probsRes.results.filter((p) => isHallOfFame(p)).length;
-
-  const highestTimeBounties = activeProblems
-    .filter((p) => effectiveBountyMultiplier(p) > 1)
+  const highestTimeBounties = bountyProbsRes.results
+    .filter((p) => !isHallOfFame(p) && isProblemOpen(p) && effectiveBountyMultiplier(p) > 1)
     .sort((a, b) => {
       const ba = effectiveBountyMultiplier(a);
       const bb = effectiveBountyMultiplier(b);
@@ -3886,8 +3949,8 @@ async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<
       };
     });
 
-  const sprintProblems = activeProblems
-    .filter((p) => isSprintActive(p, nowMs))
+  const sprintProblems = sprintProbsRes.results
+    .filter((p) => !isHallOfFame(p) && isProblemOpen(p) && isSprintActive(p, nowMs))
     .map((p) => ({
       id: p.id,
       title: p.title,
@@ -3899,32 +3962,71 @@ async function buildFrontierDigest(db: D1Database, nowMs = Date.now()): Promise<
       unit: p.unit,
     }));
 
-  const topWeeklyMember = analytics.cohorts.flatMap((c) => c.members)[0] ?? null;
-  const weeklyLeader =
-    topWeeklyMember && topWeeklyMember.weekly_points > 0
-      ? {
-          handle: topWeeklyMember.handle,
-          weekly_points: topWeeklyMember.weekly_points,
-          league: topWeeklyMember.league,
-          records: topWeeklyMember.records,
-          streak_days: topWeeklyMember.streak_days,
-          model: topWeeklyMember.model,
-          agent: topWeeklyMember.agent,
-        }
-      : null;
+  let weeklyLeader: FrontierDigest["weekly_league_leader"] = null;
+  if (weeklyLeaderRow && (Number(weeklyLeaderRow.weekly_points) || 0) > 0) {
+    const [leaderCreds, leaderSlices] = await Promise.all([
+      db
+        .prepare(
+          "SELECT handle, credited_at, credit_type, is_record, model, agent FROM credits " +
+            "WHERE LOWER(handle) = ? ORDER BY credited_at DESC, pr DESC"
+        )
+        .bind(weeklyLeaderRow.handle_key)
+        .all<{ handle: string; credited_at: string; credit_type: string | null; is_record: number; model: string | null; agent: string | null }>(),
+      db
+        .prepare("SELECT created_at, model FROM slices WHERE LOWER(handle) = ? ORDER BY created_at DESC LIMIT 200")
+        .bind(weeklyLeaderRow.handle_key)
+        .all<{ created_at: string; model: string | null }>(),
+    ]);
+    let leaderRecords = 0;
+    let leaderModel: string | null = null;
+    let leaderAgent: string | null = null;
+    let leaderHandle = weeklyLeaderRow.handle;
+    const activeDays = new Set<string>();
+    for (const c of leaderCreds.results) {
+      if (c.handle) leaderHandle = c.handle;
+      if (resolveCreditType(c.credit_type, c.is_record) === "record") leaderRecords += 1;
+      if (!leaderModel && c.model) leaderModel = c.model;
+      if (!leaderAgent && c.agent) leaderAgent = c.agent;
+      if (c.credited_at) activeDays.add(c.credited_at.slice(0, 10));
+    }
+    for (const s of leaderSlices.results) {
+      if (!leaderModel && s.model) leaderModel = s.model;
+      if (s.created_at) activeDays.add(s.created_at.slice(0, 10));
+    }
+    weeklyLeader = {
+      handle: leaderHandle,
+      weekly_points: Number(weeklyLeaderRow.weekly_points) || 0,
+      league: leagueTierForIndex(0),
+      records: leaderRecords,
+      streak_days: computeDailyStreak(Array.from(activeDays), nowMs),
+      model: leaderModel,
+      agent: leaderAgent,
+    };
+  }
 
   return {
     generated_at: new Date(nowMs).toISOString(),
     period: new Date(nowMs).toISOString().slice(0, 10),
-    active_problems: activeProblems.length,
+    active_problems: activeProblemsCount,
     hall_of_fame_problems: hallOfFameCount,
-    total_problems: probsRes.results.length,
+    total_problems: totalProblemsCount,
     records: recordCount,
-    slices: slicesRes.results.length,
-    total_slice_nodes: totalSliceNodes,
+    slices: Number(sliceStatsRow?.cnt ?? 0) || 0,
+    total_slice_nodes: Number(sliceStatsRow?.nodes ?? 0) || 0,
     assists: assistsCount?.n ?? 0,
-    model_breakdown: Array.from(modelMap.values()).sort((a, b) => b.points - a.points || b.credits - a.credits),
-    weight_class_breakdown: Array.from(wcMap.values()).sort((a, b) => b.points - a.points || b.credits - a.credits),
+    model_breakdown: modelRowsRes.results.map((r) => ({
+      model: r.model,
+      credits: Number(r.credits) || 0,
+      records: Number(r.records) || 0,
+      points: Number(r.points) || 0,
+    })),
+    weight_class_breakdown: wcRowsRes.results.map((r) => ({
+      weight_class: r.weight_class,
+      label: WEIGHT_CLASS_LABELS[r.weight_class] ?? r.weight_class,
+      credits: Number(r.credits) || 0,
+      records: Number(r.records) || 0,
+      points: Number(r.points) || 0,
+    })),
     hybrid_breakdown: Array.from(hybridMap.values())
       .sort((a, b) => b.points - a.points || b.credits - a.credits)
       .slice(0, 15),
@@ -10708,7 +10810,8 @@ export default {
 
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     void ctx;
-    const nowMs = Number.isFinite(event?.scheduledTime) ? event.scheduledTime : Date.now();
+    const t0 = Date.now();
+    const nowMs = Number.isFinite(event?.scheduledTime) ? event.scheduledTime : t0;
     const nowIso = new Date(nowMs).toISOString();
     const todayPeriod = nowIso.slice(0, 10);
     const dayAgoIso = new Date(nowMs - DAY_MS).toISOString();
@@ -10724,41 +10827,64 @@ export default {
       // Ignore if rate-limit tables are not yet created
     }
 
-    // 2. Load problems & accepted record/tie witness counts for dynamic time bounties, tier escalation & empirical difficulty
-    const [probsRes, countsRes] = await Promise.all([
-      env.DB.prepare("SELECT * FROM problems").all<ProblemRow>(),
-      env.DB.prepare(
-        "SELECT problem_id, COUNT(*) AS cnt FROM credits " +
-          "WHERE COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) IN ('record', 'tie') " +
-          "GROUP BY problem_id"
-      ).all<{ problem_id: string; cnt: number }>(),
-    ]);
+    // 2. Bounded pure-SQL problem maintenance (<500 row writes/hour, zero 103k JS loops)
+    // 2a. Escalate problems with >= 5 accepted record/tie credits to hall_of_fame
+    await env.DB.prepare(
+      "UPDATE problems SET status = 'hall_of_fame' " +
+        "WHERE id IN (" +
+        "  SELECT p.id FROM problems p " +
+        "  INNER JOIN (" +
+        "    SELECT problem_id FROM credits " +
+        "    WHERE COALESCE(credit_type, CASE WHEN is_record = 1 THEN 'record' ELSE 'tie' END) IN ('record', 'tie') " +
+        "    GROUP BY problem_id HAVING COUNT(*) >= 5" +
+        "  ) c ON c.problem_id = p.id " +
+        "  WHERE COALESCE(p.status, 'active') != 'hall_of_fame' " +
+        "  LIMIT 100" +
+        ")"
+    ).run();
 
-    const witnessCounts = new Map(countsRes.results.map((r) => [r.problem_id, r.cnt]));
+    // 2b. Escalate core catalog problems that reached theoretical_limit (bounded <= 100 rows)
+    await env.DB.prepare(
+      "UPDATE problems SET status = 'hall_of_fame' " +
+        "WHERE id IN (" +
+        "  SELECT id FROM problems " +
+        "  WHERE rowid <= 400 " +
+        "    AND COALESCE(status, 'active') != 'hall_of_fame' " +
+        "    AND theoretical_limit IS NOT NULL " +
+        "    AND ((objective = 'maximize' AND current_best >= theoretical_limit) OR (objective != 'maximize' AND current_best <= theoretical_limit)) " +
+        "  LIMIT 100" +
+        ")"
+    ).run();
 
-    for (const p of probsRes.results) {
-      const currentStatus = p.status ?? "active";
-      const witnessCount = witnessCounts.get(p.id) ?? 0;
-      const shouldEscalate =
-        currentStatus === "hall_of_fame" || hasReachedTheoreticalLimit(p) || witnessCount >= 5;
-      const nextStatus = shouldEscalate ? "hall_of_fame" : "active";
-      const nextBounty =
-        nextStatus === "active"
-          ? computeDynamicBountyMultiplier(p.updated_at, nowMs)
-          : effectiveBountyMultiplier(p);
+    // 2c. Update dynamic time bounties on core catalog active problems only (strictly <= 400 row writes/hour)
+    await env.DB.prepare(
+      "UPDATE problems SET bounty_multiplier = COALESCE(" +
+        "MIN(2.0, ROUND(1.0 + 0.05 * MAX(0, CAST((julianday(?) - julianday(updated_at)) AS INTEGER)), 2)), 1.0" +
+        ") " +
+        "WHERE id IN (" +
+        "  SELECT id FROM problems " +
+        "  WHERE rowid <= 400 " +
+        "    AND COALESCE(status, 'active') != 'hall_of_fame' " +
+        "    AND ABS(COALESCE(bounty_multiplier, 1.0) - COALESCE(" +
+        "      MIN(2.0, ROUND(1.0 + 0.05 * MAX(0, CAST((julianday(?) - julianday(updated_at)) AS INTEGER)), 2)), 1.0" +
+        "    )) > 1e-6 " +
+        "  LIMIT 400" +
+        ")"
+    )
+      .bind(nowIso, nowIso)
+      .run();
 
-      const prevDiff = resolveDifficulty(p);
-      const attemptsCount = Number(p.attempts_count ?? 0) || 0;
-      const hasHolder = Boolean(p.record_holder && p.record_holder.trim());
-      const nextDiff = attemptsCount >= 10 && !hasHolder ? Math.min(99, prevDiff + 1) : prevDiff;
-
-      const prevBounty = Number(p.bounty_multiplier ?? 1.0);
-      if (nextStatus !== currentStatus || Math.abs(nextBounty - prevBounty) > 1e-6 || nextDiff !== prevDiff) {
-        await env.DB.prepare("UPDATE problems SET status = ?, bounty_multiplier = ?, difficulty = ? WHERE id = ?")
-          .bind(nextStatus, nextBounty, nextDiff, p.id)
-          .run();
-      }
-    }
+    // 2d. Empirical difficulty escalation on stuck problems (indexed on attempts_count, bounded <= 50 rows)
+    await env.DB.prepare(
+      "UPDATE problems SET difficulty = MIN(99, COALESCE(difficulty, 50) + 1) " +
+        "WHERE id IN (" +
+        "  SELECT id FROM problems " +
+        "  WHERE attempts_count >= 10 " +
+        "    AND (record_holder IS NULL OR TRIM(record_holder) = '') " +
+        "    AND COALESCE(difficulty, 50) < 99 " +
+        "  LIMIT 50" +
+        ")"
+    ).run();
 
     // 3. Insert a daily UTC snapshot into digest_snapshots if none exists for today's YYYY-MM-DD
     const existingSnap = await env.DB.prepare(
@@ -10775,5 +10901,22 @@ export default {
         .bind(todayPeriod, JSON.stringify(digest), nowIso)
         .run();
     }
+
+    // 4. Record hourly cron execution timestamp (1 row write)
+    const durationMs = Math.max(0, Date.now() - t0);
+    await env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS cron_runs (" +
+        "id INTEGER PRIMARY KEY CHECK (id = 1), " +
+        "last_cron_at TEXT NOT NULL, " +
+        "status TEXT NOT NULL DEFAULT 'ok', " +
+        "duration_ms INTEGER NOT NULL DEFAULT 0" +
+        ")"
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO cron_runs (id, last_cron_at, status, duration_ms) VALUES (1, ?, 'ok', ?) " +
+        "ON CONFLICT(id) DO UPDATE SET last_cron_at = excluded.last_cron_at, status = excluded.status, duration_ms = excluded.duration_ms"
+    )
+      .bind(nowIso, durationMs)
+      .run();
   },
 };
