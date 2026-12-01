@@ -8,7 +8,11 @@ CREATE TABLE IF NOT EXISTS problems (
   base_points INTEGER NOT NULL,
   step_points INTEGER NOT NULL,
   record_holder TEXT,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  theoretical_limit INTEGER,
+  description TEXT,
+  family TEXT,
+  curator TEXT
 );
 
 CREATE TABLE IF NOT EXISTS credits (
@@ -20,11 +24,13 @@ CREATE TABLE IF NOT EXISTS credits (
   is_record INTEGER NOT NULL,
   points INTEGER NOT NULL,
   witness_hash TEXT NOT NULL,
-  credited_at TEXT NOT NULL
+  credited_at TEXT NOT NULL,
+  credit_type TEXT NOT NULL DEFAULT 'submission'
 );
 
 CREATE INDEX IF NOT EXISTS idx_credits_handle ON credits(handle);
 CREATE INDEX IF NOT EXISTS idx_credits_problem ON credits(problem_id);
+CREATE INDEX IF NOT EXISTS idx_credits_credited_at ON credits(credited_at);
 
 CREATE TABLE IF NOT EXISTS leases (
   problem_id TEXT PRIMARY KEY,
@@ -32,3 +38,21 @@ CREATE TABLE IF NOT EXISTS leases (
   token TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_leases_expires ON leases(expires_at);
+
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  handle TEXT,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  contact TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  triage_note TEXT,
+  ip_hash TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);
+CREATE INDEX IF NOT EXISTS idx_feedback_ip_hash_created ON feedback(ip_hash, created_at);

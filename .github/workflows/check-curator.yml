@@ -1,0 +1,24 @@
+name: check-curator
+on:
+  pull_request:
+    paths:
+      - "problems/**"
+      - "tests/test_verifiers.py"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-curator-pr:
+    # Zero-trust policy: validate catalog and verifiers only; never auto-merge code PRs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate catalog and stdlib/runtime verifier contracts
+        run: python tools/validate_problem.py
+      - name: Run full verifier unit test suite
+        run: python -m unittest tests/test_verifiers.py -v
