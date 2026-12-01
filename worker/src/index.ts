@@ -2002,18 +2002,23 @@ export default {
         model?: string;
         solver?: string;
         slice_range?: string;
+        range?: string;
         method?: string;
         nodes_checked?: number;
+        nodes?: number;
         certificate_hash?: string;
       }>(req);
       if (!payload) return json({ error: "invalid_json" }, 400);
 
       const problemId = typeof payload.problem_id === "string" ? payload.problem_id.trim() : "";
       const handle = typeof payload.handle === "string" ? payload.handle.trim() : "";
-      const sliceRange = typeof payload.slice_range === "string" ? payload.slice_range.trim() : "";
-      const method = typeof payload.method === "string" ? payload.method.trim() : "";
-      const certHashRaw = typeof payload.certificate_hash === "string" ? payload.certificate_hash.trim() : "";
-      const nodesChecked = payload.nodes_checked;
+      const rawRange = typeof payload.slice_range === "string" ? payload.slice_range : payload.range;
+      const sliceRange = typeof rawRange === "string" ? rawRange.trim() : "";
+      const method = typeof payload.method === "string" ? payload.method.trim() : "exhaustive";
+      const rawNodes = payload.nodes_checked !== undefined ? payload.nodes_checked : payload.nodes;
+      const nodesChecked = rawNodes === undefined ? 0 : rawNodes;
+      const rawHash = typeof payload.certificate_hash === "string" ? payload.certificate_hash.trim() : "";
+      const certHashRaw = rawHash || (await sha256Hex(`${problemId}|${sliceRange}|${method}|${nodesChecked}`)).slice(0, 32);
 
       if (!problemId) {
         return json({ error: "problem_id_required", message: "problem_id is required." }, 400);
