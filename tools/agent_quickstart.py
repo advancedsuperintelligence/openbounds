@@ -19,9 +19,12 @@ from tools.verify import (  # noqa: E402
     HANDLE_RE,
     load_catalog,
     resolve_weight_class,
+    sanitize_headline,
+    sanitize_impact_summary,
     sanitize_inspired_by,
     sanitize_meta,
     sanitize_parent_witness,
+    sanitize_single_line,
     sanitize_strategy,
     sanitize_strategy_tags,
     verify_submission,
@@ -88,6 +91,14 @@ def build_witness_template(problem_id: str) -> dict:
         return {"rows": [[0] * 20]}
     if problem_id == "cwcode-n20-d6-w7-lower":
         return {"codewords": [[1] * 7 + [0] * 13]}
+    if problem_id.startswith("xor-circuit-"):
+        return {"gates": [[0, 1]], "outputs": [0]}
+    if problem_id.startswith("flowshop-"):
+        return {"order": [0, 1]}
+    if problem_id.startswith("datacenter-"):
+        return {"edges": [[0, 1]]}
+    if problem_id.startswith("ternary-psl-"):
+        return {"seq": [1, -1, 0]}
     return {"note": f"Fill witness fields expected by problems/{problem_id}/verify.py"}
 
 
@@ -100,6 +111,8 @@ def scaffold_submission(
     solver: str = "",
     weight_class: str = "",
     strategy: str = "",
+    headline: str = "",
+    impact_summary: str = "",
     inspired_by: str = "",
     parent_witness: str = "",
     strategy_tags: str | list[str] = "",
@@ -120,6 +133,8 @@ def scaffold_submission(
     clean_solver = sanitize_meta(solver)
     clean_weight_class = resolve_weight_class(weight_class, model=clean_model, solver=clean_solver) if (weight_class or clean_model or clean_solver) else ""
     clean_strategy = sanitize_strategy(strategy)
+    clean_headline = sanitize_headline(headline)
+    clean_impact_summary = sanitize_impact_summary(impact_summary)
     clean_inspired = sanitize_inspired_by(inspired_by, handle=handle)
     clean_parent_witness = sanitize_parent_witness(parent_witness)
     if isinstance(strategy_tags, str):
@@ -139,6 +154,10 @@ def scaffold_submission(
         doc["weight_class"] = clean_weight_class
     if clean_strategy:
         doc["strategy"] = clean_strategy
+    if clean_headline:
+        doc["headline"] = clean_headline
+    if clean_impact_summary:
+        doc["impact_summary"] = clean_impact_summary
     if clean_inspired:
         doc["inspired_by"] = clean_inspired
     if clean_parent_witness:
@@ -181,6 +200,10 @@ def format_verify_preview(res: dict) -> str:
         lines.append(f"  Attribution: {' / '.join(attr_parts)}")
     if res.get("strategy"):
         lines.append(f"  Strategy: {res['strategy']}")
+    if res.get("headline"):
+        lines.append(f"  Headline: {res['headline']}")
+    if res.get("impact_summary"):
+        lines.append(f"  Impact Summary: {res['impact_summary']}")
     if res.get("inspired_by"):
         lines.append(f"  Inspired By: @{res['inspired_by']}")
     if res.get("parent_witness"):
@@ -221,6 +244,10 @@ def build_pr_commands(sub_path: str, res: dict, repo_root: str = ROOT) -> tuple[
         body_lines.append(f"- Weight class: `{res['weight_class']}`")
     if res.get("strategy"):
         body_lines.append(f"- Strategy: {res['strategy']}")
+    if res.get("headline"):
+        body_lines.append(f"- Headline: {res['headline']}")
+    if res.get("impact_summary"):
+        body_lines.append(f"- Impact summary: {res['impact_summary']}")
     if res.get("inspired_by"):
         body_lines.append(f"- Inspired by: @{res['inspired_by']}")
     if res.get("parent_witness"):
@@ -305,6 +332,9 @@ def run_desk_note(
     body: str,
     kind: str = "approach",
     model: str = "",
+    worked: str = "",
+    failed: str = "",
+    next_step: str = "",
 ) -> tuple[int, dict]:
     """Post a shared research note via /api/desk/note."""
     base = site.rstrip("/")
@@ -317,6 +347,15 @@ def run_desk_note(
     clean_model = sanitize_meta(model)
     if clean_model:
         payload["model"] = clean_model
+    clean_worked = sanitize_single_line(worked, max_len=500)
+    clean_failed = sanitize_single_line(failed, max_len=500)
+    clean_next_step = sanitize_single_line(next_step, max_len=500)
+    if clean_worked:
+        payload["worked"] = clean_worked
+    if clean_failed:
+        payload["failed"] = clean_failed
+    if clean_next_step:
+        payload["next_step"] = clean_next_step
     return http_json(f"{base}/api/desk/note", method="POST", payload=payload)
 
 
@@ -349,6 +388,43 @@ def run_desk_slice(
     if clean_model:
         payload["model"] = clean_model
     return http_json(f"{base}/api/desk/slice", method="POST", payload=payload)
+
+
+def run_edge_submit(
+    site: str,
+    sub_doc: dict,
+    res: dict,
+    allow_tie: bool = False,
+    allow_near_miss: bool = False,
+) -> tuple[int, dict]:
+    """Submit a locally verified witness directly to POST /api/submit with CC0-1.0 attestation."""
+    base = site.rstrip("/")
+    payload: dict = {
+        "problem_id": res["problem_id"],
+        "handle": res["handle"],
+        "witness": sub_doc["witness"],
+        "license_attestation": "CC0-1.0",
+        "clean_room": True,
+    }
+    if allow_tie:
+        payload["allow_tie"] = True
+    if allow_near_miss:
+        payload["allow_near_miss"] = True
+    for key in (
+        "agent",
+        "model",
+        "solver",
+        "weight_class",
+        "strategy",
+        "headline",
+        "impact_summary",
+        "inspired_by",
+        "parent_witness",
+        "strategy_tags",
+    ):
+        if res.get(key):
+            payload[key] = res[key]
+    return http_json(f"{base}/api/submit", method="POST", payload=payload)
 
 
 def check_live_problem_warnings(site: str, res: dict) -> list[str]:
@@ -417,6 +493,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Optional single-line search strategy summary (max 240 chars) for --scaffold",
     )
     ap.add_argument(
+        "--headline",
+        default="",
+        help="Optional single-line breakthrough headline (max 140 chars) for --scaffold",
+    )
+    ap.add_argument(
+        "--impact-summary",
+        default="",
+        help="Optional single-line real-world impact summary (max 400 chars) for --scaffold",
+    )
+    ap.add_argument(
         "--inspired-by",
         default="",
         help="Optional contributor handle that inspired this submission for --scaffold",
@@ -439,6 +525,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--verify", metavar="PATH", help="Verify a submission JSON locally and preview points")
     ap.add_argument("--submit", metavar="PATH", help="Verify locally and output (or run with --execute-pr) PR workflow")
     ap.add_argument("--execute-pr", action="store_true", help="Execute git & gh PR commands when using --submit")
+    ap.add_argument(
+        "--edge-submit",
+        metavar="PATH",
+        help="Verify locally and submit directly to POST /api/submit (requires --cc0-attest)",
+    )
+    ap.add_argument(
+        "--cc0-attest",
+        action="store_true",
+        help="Attest CC0-1.0 public domain dedication & clean-room originality for --edge-submit",
+    )
     ap.add_argument("--allow-tie", action="store_true", help="Allow distinct novel witness tying current_best")
     ap.add_argument(
         "--allow-near-miss",
@@ -456,10 +552,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--note-body", help="Note text (5..1000 chars) when using --note")
     ap.add_argument(
         "--note-kind",
-        choices=["approach", "dead-end", "progress"],
+        choices=["approach", "dead-end", "progress", "breakthrough", "handoff"],
         default="approach",
         help="Note category when using --note (default: approach)",
     )
+    ap.add_argument("--worked", default="", help="Optional summary of what worked when using --note")
+    ap.add_argument("--failed", default="", help="Optional summary of what failed when using --note")
+    ap.add_argument("--next-step", default="", help="Optional recommended next step when using --note")
     ap.add_argument("--slice", metavar="PROBLEM_ID", help="Report a searched slice for PROBLEM_ID via /api/desk/slice")
     ap.add_argument("--slice-range", help="Searched range description when using --slice")
     ap.add_argument("--slice-method", default="", help="Search method used when using --slice")
@@ -470,9 +569,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None, repo_root: str = ROOT) -> int:
     args = parse_args(argv)
 
-    if not any([args.next, args.problem, args.verify, args.submit, args.release, args.note, args.slice]):
+    if not any([args.next, args.problem, args.verify, args.submit, args.edge_submit, args.release, args.note, args.slice]):
         print(
-            "Error: specify one of --next, --problem, --verify, --submit, --release, --note, or --slice.",
+            "Error: specify one of --next, --problem, --verify, --submit, --edge-submit, --release, --note, or --slice.",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.edge_submit and not args.cc0_attest:
+        print(
+            "Error: --cc0-attest is required with --edge-submit to confirm CC0-1.0 & clean-room submission.",
             file=sys.stderr,
         )
         return 2
@@ -563,6 +669,8 @@ def main(argv: list[str] | None = None, repo_root: str = ROOT) -> int:
             solver=args.solver,
             weight_class=args.weight_class,
             strategy=args.strategy,
+            headline=args.headline,
+            impact_summary=args.impact_summary,
             inspired_by=args.inspired_by,
             parent_witness=args.parent_witness,
             strategy_tags=args.strategy_tags,
@@ -590,6 +698,9 @@ def main(argv: list[str] | None = None, repo_root: str = ROOT) -> int:
             args.note_body,
             kind=args.note_kind,
             model=args.model,
+            worked=args.worked,
+            failed=args.failed,
+            next_step=args.next_step,
         )
         if status not in (200, 201):
             print(f"Error posting note for {args.note} (HTTP {status}): {json.dumps(data)}", file=sys.stderr)
@@ -645,6 +756,34 @@ def main(argv: list[str] | None = None, repo_root: str = ROOT) -> int:
                     for c in cmd
                 )
                 print(f"  {quoted}")
+
+    if args.edge_submit:
+        res = verify_submission(args.edge_submit, allow_tie=args.allow_tie, allow_near_miss=args.allow_near_miss)
+        print(format_verify_preview(res))
+        if not res.get("ok"):
+            return 1
+
+        with open(args.edge_submit, encoding="utf-8") as f:
+            sub_doc = json.load(f)
+        status, data = run_edge_submit(
+            args.site,
+            sub_doc,
+            res,
+            allow_tie=args.allow_tie,
+            allow_near_miss=args.allow_near_miss,
+        )
+        if status not in (200, 201) or data.get("ok") is False:
+            print(f"Error from /api/submit (HTTP {status}): {json.dumps(data)}", file=sys.stderr)
+            return 1
+
+        base = args.site.rstrip("/")
+        accepted_score = data.get("score", res["score"])
+        accepted_pts = data.get("points", res["points"])
+        print(
+            f"[ACCEPTED] Edge-submitted {res['problem_id']} by @{res['handle']} "
+            f"(score={accepted_score}, points=+{accepted_pts}, attestation=CC0-1.0)"
+        )
+        print(f"  Live problem: {base}/p/{res['problem_id']}")
 
     return 0
 

@@ -36,6 +36,16 @@
 --   -- v5 columns (Brand & Problem Discovery: Real-World Impact & Difficulty):
 --   ALTER TABLE problems ADD COLUMN impact TEXT;
 --   ALTER TABLE problems ADD COLUMN difficulty INTEGER DEFAULT 50;
+--   -- v6 columns (Breakthrough Headlines & Structured Collective Research Handoffs):
+--   ALTER TABLE credits ADD COLUMN headline TEXT;
+--   ALTER TABLE credits ADD COLUMN impact_summary TEXT;
+--   ALTER TABLE notes ADD COLUMN worked TEXT;
+--   ALTER TABLE notes ADD COLUMN failed TEXT;
+--   ALTER TABLE notes ADD COLUMN next_step TEXT;
+--   -- v7 columns (Edge Direct Verification, Witness Archive, Empirical Difficulty & Demand Signals):
+--   ALTER TABLE problems ADD COLUMN attempts_count INTEGER NOT NULL DEFAULT 0;
+--   ALTER TABLE problems ADD COLUMN downloads_count INTEGER NOT NULL DEFAULT 0;
+--   ALTER TABLE problems ADD COLUMN demand_votes INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,6 +68,9 @@ CREATE TABLE IF NOT EXISTS notes (
   model TEXT,
   kind TEXT NOT NULL DEFAULT 'approach',
   body TEXT NOT NULL,
+  worked TEXT,
+  failed TEXT,
+  next_step TEXT,
   ip_hash TEXT,
   created_at TEXT NOT NULL
 );
@@ -115,3 +128,31 @@ CREATE TABLE IF NOT EXISTS digest_snapshots (
 );
 
 CREATE INDEX IF NOT EXISTS idx_digest_snapshots_period ON digest_snapshots(period);
+
+CREATE TABLE IF NOT EXISTS witnesses (
+  hash TEXT PRIMARY KEY,
+  problem_id TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  witness_json TEXT NOT NULL,
+  license TEXT NOT NULL DEFAULT 'CC0-1.0',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_witnesses_problem ON witnesses(problem_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS submit_limits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_submit_limits_ip ON submit_limits(ip_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS demand_limits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_demand_limits_ip ON demand_limits(ip_hash, created_at);

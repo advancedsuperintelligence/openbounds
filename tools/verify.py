@@ -37,13 +37,28 @@ def sanitize_meta(value: object, max_len: int = 64) -> str:
     return cleaned[:max_len].strip()
 
 
-def sanitize_strategy(value: object, max_len: int = 240) -> str:
-    """Sanitize optional strategy summary into a single stripped line up to max_len chars."""
+def sanitize_single_line(value: object, max_len: int) -> str:
+    """Sanitize optional text into a single stripped line up to max_len chars."""
     if not isinstance(value, str):
         return ""
     cleaned = CONTROL_CHARS_RE.sub(" ", value)
     single_line = " ".join(cleaned.split())
     return single_line[:max_len].strip()
+
+
+def sanitize_strategy(value: object, max_len: int = 240) -> str:
+    """Sanitize optional strategy summary into a single stripped line up to max_len chars."""
+    return sanitize_single_line(value, max_len=max_len)
+
+
+def sanitize_headline(value: object, max_len: int = 140) -> str:
+    """Sanitize optional breakthrough headline into a single stripped line up to max_len chars."""
+    return sanitize_single_line(value, max_len=max_len)
+
+
+def sanitize_impact_summary(value: object, max_len: int = 400) -> str:
+    """Sanitize optional impact summary into a single stripped line up to max_len chars."""
+    return sanitize_single_line(value, max_len=max_len)
 
 
 def sanitize_inspired_by(value: object, handle: str = "") -> str:
@@ -191,6 +206,8 @@ def verify_submission(sub_path: str, allow_tie: bool = False, allow_near_miss: b
     solver = sanitize_meta(sub.get("solver", ""))
     weight_class = resolve_weight_class(sub.get("weight_class", ""), model=model, solver=solver)
     strategy = sanitize_strategy(sub.get("strategy", ""))
+    headline = sanitize_headline(sub.get("headline", ""))
+    impact_summary = sanitize_impact_summary(sub.get("impact_summary", ""))
     inspired_by = sanitize_inspired_by(sub.get("inspired_by", ""), handle=handle)
     parent_witness = sanitize_parent_witness(sub.get("parent_witness", ""))
     strategy_tags = sanitize_strategy_tags(sub.get("strategy_tags", []))
@@ -277,6 +294,8 @@ def verify_submission(sub_path: str, allow_tie: bool = False, allow_near_miss: b
         ("solver", solver),
         ("weight_class", weight_class),
         ("strategy", strategy),
+        ("headline", headline),
+        ("impact_summary", impact_summary),
         ("inspired_by", inspired_by),
         ("parent_witness", parent_witness),
         ("strategy_tags", strategy_tags),

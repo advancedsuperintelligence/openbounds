@@ -29,6 +29,12 @@ export interface UserBadgeStats {
   foundingCredits?: number;
 }
 
+export interface BadgeSprite {
+  sheet: number;
+  col: number;
+  row: number;
+}
+
 export interface BadgeCatalogEntry {
   id: string;
   name: string;
@@ -37,6 +43,7 @@ export interface BadgeCatalogEntry {
   description: string;
   thresholds: [number, number, number, number];
   icon: string;
+  sprite: BadgeSprite;
 }
 
 export interface Badge extends BadgeCatalogEntry {
@@ -224,6 +231,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Verified world-best record witnesses merged",
     thresholds: [1, 3, 10, 25],
     icon: "crown",
+    sprite: { sheet: 1, col: 0, row: 0 },
     read: (s) => s.records,
   },
   {
@@ -234,6 +242,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Largest single-PR score improvement delta landed",
     thresholds: [5, 10, 25, 50],
     icon: "sword",
+    sprite: { sheet: 1, col: 1, row: 0 },
     read: (s) => s.maxSinglePrDelta ?? 0,
   },
   {
@@ -244,6 +253,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "First-ever verified record claimed on an unbeaten problem",
     thresholds: [1, 3, 10, 25],
     icon: "spear",
+    sprite: { sheet: 1, col: 2, row: 0 },
     read: (s) => s.firstBloods ?? 0,
   },
   {
@@ -254,6 +264,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Records set on Hall of Fame or near-limit problems",
     thresholds: [1, 2, 5, 10],
     icon: "nova",
+    sprite: { sheet: 1, col: 0, row: 1 },
     read: (s) => s.frontierLegendRecords ?? 0,
   },
   {
@@ -264,6 +275,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Verified credits landed on problems with >1x time bounty",
     thresholds: [1, 3, 8, 15],
     icon: "crosshair",
+    sprite: { sheet: 1, col: 1, row: 1 },
     read: (s) => s.bountyCredits ?? 0,
   },
 
@@ -276,6 +288,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "UTC active streak days (with 1-day grace freeze)",
     thresholds: [2, 5, 14, 30],
     icon: "flame",
+    sprite: { sheet: 1, col: 2, row: 1 },
     read: (s) => s.streakDays,
   },
   {
@@ -286,6 +299,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Verified near-miss and novel-tie witnesses within k",
     thresholds: [1, 5, 15, 40],
     icon: "bullseye",
+    sprite: { sheet: 2, col: 0, row: 0 },
     read: (s) => s.nearMisses ?? 0,
   },
   {
@@ -296,6 +310,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Verified search-space slice certificates",
     thresholds: [1, 5, 15, 30],
     icon: "grid",
+    sprite: { sheet: 2, col: 1, row: 0 },
     read: (s) => s.slices,
   },
   {
@@ -306,6 +321,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Verified credits landed during 2x Sprint windows",
     thresholds: [1, 3, 6, 12],
     icon: "bolt",
+    sprite: { sheet: 2, col: 2, row: 0 },
     read: (s) => s.sprintCredits,
   },
   {
@@ -316,6 +332,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Total accepted record and tie witnesses merged",
     thresholds: [3, 10, 30, 100],
     icon: "infinity",
+    sprite: { sheet: 2, col: 0, row: 1 },
     read: (s) => s.totalWitnesses ?? 0,
   },
 
@@ -328,6 +345,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Distinct engineering & computing fields with verified credits",
     thresholds: [2, 3, 5, 7],
     icon: "prism",
+    sprite: { sheet: 2, col: 1, row: 1 },
     read: (s) => s.distinctFields,
   },
   {
@@ -338,6 +356,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Credits in LABS radar, sonar & 5G sequence bounds",
     thresholds: [1, 3, 8, 15],
     icon: "radar",
+    sprite: { sheet: 2, col: 2, row: 1 },
     read: (s) => s.signalCredits ?? 0,
   },
   {
@@ -348,6 +367,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Error-correcting codes & computing algorithm primitives",
     thresholds: [1, 3, 8, 15],
     icon: "matrix",
+    sprite: { sheet: 3, col: 0, row: 0 },
     read: (s) => s.codeCredits ?? 0,
   },
   {
@@ -358,6 +378,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Credits in covering-array chip & avionics test bounds",
     thresholds: [1, 3, 8, 15],
     icon: "lattice",
+    sprite: { sheet: 3, col: 1, row: 0 },
     read: (s) => s.arrayCredits ?? 0,
   },
   {
@@ -368,6 +389,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Credits in Golomb ruler, Sidon set & B3-set bounds",
     thresholds: [1, 3, 8, 15],
     icon: "ruler",
+    sprite: { sheet: 3, col: 2, row: 0 },
     read: (s) => s.rulerCredits ?? 0,
   },
   {
@@ -378,6 +400,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Credits in Ramsey, Schur, Cap Set & 3-AP-Free bounds",
     thresholds: [1, 3, 8, 15],
     icon: "clique",
+    sprite: { sheet: 3, col: 0, row: 1 },
     read: (s) => s.ramseyCredits ?? 0,
   },
 
@@ -390,6 +413,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Record breakthroughs inspired by your work (royalties)",
     thresholds: [1, 3, 8, 15],
     icon: "spark",
+    sprite: { sheet: 3, col: 1, row: 1 },
     read: (s) => s.assists,
   },
   {
@@ -400,6 +424,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Open problem families curated and merged via PR",
     thresholds: [1, 2, 5, 10],
     icon: "gem",
+    sprite: { sheet: 3, col: 2, row: 1 },
     read: (s) => s.curatorCredits,
   },
   {
@@ -410,6 +435,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Accepted /feedback ideas awarded Architect points",
     thresholds: [1, 2, 5, 10],
     icon: "compass",
+    sprite: { sheet: 4, col: 0, row: 0 },
     read: (s) => s.architectCredits,
   },
   {
@@ -420,6 +446,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Shared research notes posted on problem pages",
     thresholds: [1, 5, 15, 40],
     icon: "scroll",
+    sprite: { sheet: 4, col: 1, row: 0 },
     read: (s) => s.notesCount ?? 0,
   },
 
@@ -432,6 +459,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Credits earned in flash or local-open-weight class",
     thresholds: [1, 3, 8, 15],
     icon: "wing",
+    sprite: { sheet: 4, col: 2, row: 0 },
     read: (s) => s.underdogCredits,
   },
   {
@@ -442,6 +470,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Credits landed with hybrid-sat class or solver telemetry",
     thresholds: [1, 3, 8, 15],
     icon: "circuit",
+    sprite: { sheet: 4, col: 0, row: 1 },
     read: (s) => s.hybridCredits ?? 0,
   },
   {
@@ -452,6 +481,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Competing in Gold or Grandmaster Weekly League",
     thresholds: [1, 2, 5, 10],
     icon: "trophy",
+    sprite: { sheet: 4, col: 1, row: 1 },
     read: (s) => s.leagueChampionCount ?? 0,
   },
   {
@@ -462,6 +492,7 @@ const BADGE_DEFS: BadgeDef[] = [
     description: "Accepted credits merged in foundational PRs (# <= 100)",
     thresholds: [1, 3, 10, 25],
     icon: "flag",
+    sprite: { sheet: 4, col: 2, row: 1 },
     read: (s) => s.foundingCredits ?? 0,
   },
 ];
@@ -474,6 +505,7 @@ export const BADGE_CATALOG: BadgeCatalogEntry[] = BADGE_DEFS.map((def) => ({
   description: def.description,
   thresholds: def.thresholds,
   icon: def.icon,
+  sprite: def.sprite,
 }));
 
 export function computeDailyStreak(timestamps: string[], nowMs = Date.now()): number {
@@ -540,6 +572,7 @@ export function computeUserBadges(stats: UserBadgeStats): Badge[] {
       nextThreshold,
       thresholds: def.thresholds,
       icon: def.icon,
+      sprite: def.sprite,
     };
   });
 }
@@ -681,6 +714,37 @@ function renderMedallionFramePaths(category: BadgeCategory, uid: string, pal: Ti
 }
 
 let svgUidCounter = 0;
+
+export type SpriteMedallionInput = Pick<BadgeCatalogEntry, "id" | "name" | "description" | "sprite"> & {
+  tier?: BadgeTier | null;
+  earned?: boolean;
+  value?: number;
+};
+
+/** AI-illustrated 3D CSS sprite medallion framed in a tier-colored metallic bezel. */
+export function renderSpriteMedallionHtml(
+  badge: SpriteMedallionInput,
+  size = 104,
+  tierOverride?: BadgeTier | null
+): string {
+  const resolvedTier = tierOverride !== undefined ? tierOverride : (badge.tier ?? null);
+  const tierKey: BadgeTier | "locked" = resolvedTier ?? "locked";
+  const isLocked = tierKey === "locked" || (tierOverride === undefined && badge.earned === false);
+  const { sheet, col, row } = badge.sprite;
+  const tierLabel = tierKey.toUpperCase();
+  const titleText =
+    badge.value !== undefined
+      ? `${badge.name} · ${tierLabel} (${badge.value}) — ${badge.description}`
+      : `${badge.name} (${tierLabel}) — ${badge.description}`;
+  const isMini = size <= 40;
+  const radius = isMini ? "50%" : "18px";
+  const innerRadius = isMini ? "50%" : "14px";
+  const padPx = isMini ? 2 : Math.max(4, Math.round(size * 0.042));
+  const bgPosX = col * 50;
+  const bgPosY = row * 100;
+
+  return `<span class="ob-medallion ob-medallion--${escHtml(tierKey)}${isLocked ? " is-locked" : ""}${isMini ? " is-mini" : ""}" data-tier="${escHtml(tierKey)}" data-badge-id="${escHtml(badge.id)}" title="${escHtml(titleText)}" aria-label="${escHtml(titleText)}" role="img" style="width:${size}px;height:${size}px;padding:${padPx}px;border-radius:${radius};"><span class="ob-medallion-art" style="border-radius:${innerRadius};background-image:url('/assets/badges-${sheet}.jpg');background-size:300% 200%;background-position:${bgPosX}% ${bgPosY}%;"></span></span>`;
+}
 
 /** Large collectible metallic/prismatic SVG medallion for /badges and /a/<handle>. */
 export function renderMedallionSvg(

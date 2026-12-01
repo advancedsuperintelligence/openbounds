@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Deterministic 10,000+ Open Problem Parameter Engine & batched D1 SQL chunk generator.
+"""Deterministic 100,000+ Open Problem Parameter Engine & batched D1 SQL chunk generator.
 
 Usage:
   python tools/generate_frontier_sql.py
-  python tools/generate_frontier_sql.py --output-dir worker/.frontier_chunks --chunk-size 500
+  python tools/generate_frontier_sql.py --output-dir worker/.frontier_chunks --chunk-size 2000
 """
 from __future__ import annotations
 
@@ -18,8 +18,13 @@ from collections import Counter
 from typing import Iterator
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
 FAMILIES_PATH = os.path.join(ROOT, "problems", "families.json")
 CATALOG_PATH = os.path.join(ROOT, "problems", "catalog.json")
+
+_FAMILIES_CACHE: tuple[int, dict] | None = None
 
 _CA_RE = re.compile(r"^ca-t(\d+)-k(\d+)-v(\d+)-upper$")
 _CW_RE = re.compile(r"^cwcode-n(\d+)-d(\d+)-w(\d+)-lower$")
@@ -35,11 +40,21 @@ _RAMSEY_COMPACT_RE = re.compile(r"^ramsey-r(\d)(\d)-lower$")
 _SORTNET_RE = re.compile(r"^sorting-network-n(\d+)-upper$")
 _MATMUL_RE = re.compile(r"^matmul-(\d+)x(\d+)x(\d+)-(z|f2)-upper$")
 _ADDCHAIN_RE = re.compile(r"^addition-chain-(\d+)-upper$")
+_XOR_CIRCUIT_RE = re.compile(r"^xor-circuit-n(\d+)-s(\d+)-upper$")
+_FLOWSHOP_RE = re.compile(r"^flowshop-j(\d+)-m(\d+)-s(\d+)-upper$")
+_DATACENTER_RE = re.compile(r"^datacenter-n(\d+)-d(\d+)-upper$")
+_TERNARY_PSL_RE = re.compile(r"^ternary-psl-n(\d+)-w(\d+)-upper$")
 
 
 def load_families() -> dict:
+    global _FAMILIES_CACHE
+    mtime_ns = os.stat(FAMILIES_PATH).st_mtime_ns
+    if _FAMILIES_CACHE is not None and _FAMILIES_CACHE[0] == mtime_ns:
+        return _FAMILIES_CACHE[1]
     with open(FAMILIES_PATH, encoding="utf-8") as f:
-        return json.load(f)
+        data = json.load(f)
+    _FAMILIES_CACHE = (mtime_ns, data)
+    return data
 
 
 def _load_catalog_ids() -> set[str]:
@@ -472,8 +487,213 @@ def _build_addition_chain(spec: dict, curator: str, target: int) -> dict:
     }
 
 
+def _fast_xor_best(n: int, seed: int) -> int:
+    """Compute naive XOR gate count of generate_matrix(n, seed) via fast F_2 basis check."""
+    state = ((n * 1000003) ^ (seed * 2654435761) ^ 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
+    shift = 64 - n
+    mask64 = 0xFFFFFFFFFFFFFFFF
+    mul = 6364136223846793005
+    inc = 1442695040888963407
+    while True:
+        basis = [0] * (n + 1)
+        ok = True
+        total_gates = 0
+        for _ in range(n):
+            state = (state * mul + inc) & mask64
+            r = state >> shift
+            bc = r.bit_count()
+            if n >= 4:
+                if bc < 2:
+                    ok = False
+                total_gates += bc - 1
+            else:
+                if r == 0:
+                    ok = False
+                if bc > 1:
+                    total_gates += bc - 1
+            if ok:
+                x = r
+                while x:
+                    bl = x.bit_length()
+                    b = basis[bl]
+                    if b == 0:
+                        basis[bl] = x
+                        break
+                    x ^= b
+                else:
+                    ok = False
+        if ok and (n < 4 or total_gates > n):
+            return total_gates
+
+
+def _fast_flowshop_bounds(jobs: int, machines: int, seed: int) -> tuple[int, int]:
+    """Compute (identity_makespan, max_machine_or_job_lower_bound) in one allocation-free pass."""
+    state = (
+        (jobs * 1000003) ^ (machines * 1000033) ^ (seed * 2654435761) ^ 0x9E3779B97F4A7C15
+    ) & 0xFFFFFFFFFFFFFFFF
+    mask64 = 0xFFFFFFFFFFFFFFFF
+    mul = 6364136223846793005
+    inc = 1442695040888963407
+    comp = [0] * machines
+    m_sums = [0] * machines
+    max_job = 0
+    r_m = range(machines)
+    for _ in range(jobs):
+        j_sum = 0
+        prev = 0
+        for m in r_m:
+            state = (state * mul + inc) & mask64
+            val = 1 + ((state >> 32) % 99)
+            j_sum += val
+            m_sums[m] += val
+            cur = comp[m]
+            c = (cur if cur > prev else prev) + val
+            comp[m] = c
+            prev = c
+        if j_sum > max_job:
+            max_job = j_sum
+    max_m = max(m_sums)
+    return comp[-1], (max_m if max_m > max_job else max_job)
+
+
+def _build_xor_circuit(spec: dict, curator: str, n: int, seed: int) -> dict:
+    limit = n
+    best = _fast_xor_best(n, seed)
+    diff = _clamp_diff(20 + (n - 8) * 2)
+    return {
+        "id": f"xor-circuit-n{n}-s{seed}-upper",
+        "family": spec["family"],
+        "verifier": spec["verifier"],
+        "params": {"n": n, "seed": seed},
+        "title": f"{n}-Bit Invertible XOR Circuit (seed={seed}) Upper Bound",
+        "field": spec["field"],
+        "objective": spec["objective"],
+        "unit": spec["unit"],
+        "current_best": best,
+        "theoretical_limit": limit,
+        "base_points": 12 + n // 2,
+        "step_points": max(1, 6 - n // 12),
+        "near_miss_k": max(2, best // 25),
+        "impact": spec["impact"],
+        "difficulty": diff,
+        "curator": curator,
+        "description": (
+            f"Synthesize a straight-line XOR circuit computing the {n}x{n} F_2 target matrix "
+            f"(seed={seed}), minimizing total 2-input XOR gates (baseline: {best})."
+        ),
+    }
+
+
+def _build_flowshop(spec: dict, curator: str, jobs: int, machines: int, seed: int) -> dict:
+    best, limit = _fast_flowshop_bounds(jobs, machines, seed)
+    diff = _clamp_diff(20 + (jobs - 15) // 2 + (machines - 5) * 2)
+    return {
+        "id": f"flowshop-j{jobs}-m{machines}-s{seed}-upper",
+        "family": spec["family"],
+        "verifier": spec["verifier"],
+        "params": {"jobs": jobs, "machines": machines, "seed": seed},
+        "title": f"Permutation Flow-Shop {jobs}x{machines} (seed={seed}) Makespan Upper Bound",
+        "field": spec["field"],
+        "objective": spec["objective"],
+        "unit": spec["unit"],
+        "current_best": best,
+        "theoretical_limit": limit,
+        "base_points": 12 + jobs // 5 + machines // 2,
+        "step_points": max(1, 4 - jobs // 35),
+        "near_miss_k": max(5, best // 50),
+        "impact": spec["impact"],
+        "difficulty": diff,
+        "curator": curator,
+        "description": (
+            f"Find a permutation of {jobs} jobs across {machines} machines (seed={seed}) "
+            f"minimizing makespan C_max (baseline: {best})."
+        ),
+    }
+
+
+def _build_datacenter_graph(spec: dict, curator: str, n: int, d: int) -> dict:
+    rem = n - 1
+    dist_step = 1
+    cap = d
+    one_node_min = 0
+    while rem > 0:
+        take = min(rem, cap)
+        one_node_min += take * dist_step
+        rem -= take
+        dist_step += 1
+        cap *= d - 1
+    limit = (n * one_node_min + 1) // 2
+
+    parent = [-1] * n
+    children_count = [0] * n
+    cur_p = 0
+    for v in range(1, n):
+        max_c = d if cur_p == 0 else (d - 1)
+        while children_count[cur_p] >= max_c:
+            cur_p += 1
+            max_c = d if cur_p == 0 else (d - 1)
+        parent[v] = cur_p
+        children_count[cur_p] += 1
+    sz = [1] * n
+    for v in range(n - 1, 0, -1):
+        sz[parent[v]] += sz[v]
+    best = sum(sz[v] * (n - sz[v]) for v in range(1, n))
+
+    diff = _clamp_diff(22 + (n - 16) // 2 + (8 - d) * 3)
+    return {
+        "id": f"datacenter-n{n}-d{d}-upper",
+        "family": spec["family"],
+        "verifier": spec["verifier"],
+        "params": {"n": n, "d": d},
+        "title": f"Datacenter Graph Latency ({n} Nodes, Max Degree {d}) Upper Bound",
+        "field": spec["field"],
+        "objective": spec["objective"],
+        "unit": spec["unit"],
+        "current_best": best,
+        "theoretical_limit": limit,
+        "base_points": 12 + n // 8,
+        "step_points": max(1, 5 - n // 32),
+        "near_miss_k": max(5, best // 40),
+        "impact": spec["impact"],
+        "difficulty": diff,
+        "curator": curator,
+        "description": (
+            f"Find a connected undirected simple graph on {n} nodes with max degree <= {d} "
+            f"minimizing all-pairs shortest-path sum (baseline: {best})."
+        ),
+    }
+
+
+def _build_ternary_psl(spec: dict, curator: str, n: int, min_weight: int) -> dict:
+    limit = 1 if min_weight >= 2 else 0
+    best = max(3, round(1.8 * math.sqrt(min_weight)))
+    diff = _clamp_diff(22 + (n - 25) // 4 + (min_weight * 15) // n)
+    return {
+        "id": f"ternary-psl-n{n}-w{min_weight}-upper",
+        "family": spec["family"],
+        "verifier": spec["verifier"],
+        "params": {"n": n, "min_weight": min_weight},
+        "title": f"Ternary PSL Sequence (n={n}, weight>={min_weight}) Upper Bound",
+        "field": spec["field"],
+        "objective": spec["objective"],
+        "unit": spec["unit"],
+        "current_best": best,
+        "theoretical_limit": limit,
+        "base_points": 12 + n // 15,
+        "step_points": max(2, 10 - n // 40),
+        "near_miss_k": max(1, best // 5),
+        "impact": spec["impact"],
+        "difficulty": diff,
+        "curator": curator,
+        "description": (
+            f"Find a length-{n} ternary sequence over {{-1, 0, 1}} with at least {min_weight} non-zero "
+            f"entries minimizing Peak Sidelobe Level PSL = max_k |C_k| (baseline: {best})."
+        ),
+    }
+
+
 def iter_frontier_problems(skip_catalog: bool = True) -> Iterator[dict]:
-    """Deterministically expand problems/families.json into 10,000+ open problem specs."""
+    """Deterministically expand problems/families.json into 100,000+ open problem specs."""
     data = load_families()
     curator = data.get("curator", "advancedsuperintelligence")
     skip_ids = _load_catalog_ids() if skip_catalog else set()
@@ -571,10 +791,43 @@ def iter_frontier_problems(skip_catalog: bool = True) -> Iterator[dict]:
                     prob = _build_addition_chain(spec, curator, target)
                     if prob["id"] not in skip_ids:
                         yield prob
+        elif fam == "xor-circuit":
+            for n in grid["n_values"]:
+                for seed in range(grid["seed_min"], grid["seed_max"] + 1):
+                    prob = _build_xor_circuit(spec, curator, n, seed)
+                    if prob["id"] not in skip_ids:
+                        yield prob
+        elif fam == "flowshop":
+            for jobs in grid["jobs_values"]:
+                for machines in grid["machines_values"]:
+                    for seed in range(grid["seed_min"], grid["seed_max"] + 1):
+                        prob = _build_flowshop(spec, curator, jobs, machines, seed)
+                        if prob["id"] not in skip_ids:
+                            yield prob
+        elif fam == "datacenter-graph":
+            for start, end, step in grid["ranges"]:
+                for n in range(start, end + 1, step):
+                    for d in grid["d_values"]:
+                        if d < n:
+                            prob = _build_datacenter_graph(spec, curator, n, d)
+                            if prob["id"] not in skip_ids:
+                                yield prob
+        elif fam == "ternary-psl":
+            for start, end, step in grid["ranges"]:
+                for n in range(start, end + 1, step):
+                    seen_w: set[int] = set()
+                    for pct in grid["weight_ratios_pct"]:
+                        min_weight = round(n * pct / 100)
+                        if min_weight in seen_w:
+                            continue
+                        seen_w.add(min_weight)
+                        prob = _build_ternary_psl(spec, curator, n, min_weight)
+                        if prob["id"] not in skip_ids:
+                            yield prob
 
 
 def resolve_frontier_problem(problem_id: str) -> dict | None:
-    """Resolve a single parameterized frontier problem_id in O(1) without expanding all 10,000+."""
+    """Resolve a single parameterized frontier problem_id in O(1) without expanding all 100,000+."""
     if not isinstance(problem_id, str) or not problem_id:
         return None
     data = load_families()
@@ -704,6 +957,47 @@ def resolve_frontier_problem(problem_id: str) -> dict | None:
                 return _build_addition_chain(spec, curator, target)
         return None
 
+    if m := _XOR_CIRCUIT_RE.match(problem_id):
+        n, seed = int(m.group(1)), int(m.group(2))
+        spec = by_fam.get("xor-circuit")
+        if spec:
+            g = spec["grid"]
+            if n in g["n_values"] and g["seed_min"] <= seed <= g["seed_max"]:
+                return _build_xor_circuit(spec, curator, n, seed)
+        return None
+
+    if m := _FLOWSHOP_RE.match(problem_id):
+        jobs, machines, seed = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        spec = by_fam.get("flowshop")
+        if spec:
+            g = spec["grid"]
+            if (
+                jobs in g["jobs_values"]
+                and machines in g["machines_values"]
+                and g["seed_min"] <= seed <= g["seed_max"]
+            ):
+                return _build_flowshop(spec, curator, jobs, machines, seed)
+        return None
+
+    if m := _DATACENTER_RE.match(problem_id):
+        n, d = int(m.group(1)), int(m.group(2))
+        spec = by_fam.get("datacenter-graph")
+        if spec:
+            g = spec["grid"]
+            if _in_piecewise_ranges(n, g["ranges"]) and d in g["d_values"] and d < n:
+                return _build_datacenter_graph(spec, curator, n, d)
+        return None
+
+    if m := _TERNARY_PSL_RE.match(problem_id):
+        n, min_weight = int(m.group(1)), int(m.group(2))
+        spec = by_fam.get("ternary-psl")
+        if spec:
+            g = spec["grid"]
+            valid_weights = {round(n * pct / 100) for pct in g["weight_ratios_pct"]}
+            if _in_piecewise_ranges(n, g["ranges"]) and min_weight in valid_weights:
+                return _build_ternary_psl(spec, curator, n, min_weight)
+        return None
+
     return None
 
 
@@ -739,7 +1033,8 @@ def _to_insert_ignore_sql(p: dict, updated_at: str) -> str:
 
 def generate_frontier_sql(
     output_dir: str | None = None,
-    chunk_size: int = 500,
+    chunk_size: int = 2000,
+    limit: int | None = None,
 ) -> tuple[int, list[str], Counter]:
     """Write batched D1 INSERT OR IGNORE SQL chunks and return (total, chunk_paths, family_counts)."""
     out_dir = output_dir or os.path.join(ROOT, "worker", ".frontier_chunks")
@@ -764,6 +1059,8 @@ def generate_frontier_sql(
         batch.clear()
 
     for prob in iter_frontier_problems(skip_catalog=True):
+        if limit is not None and total >= limit:
+            break
         counts[prob["family"]] += 1
         total += 1
         batch.append(_to_insert_ignore_sql(prob, updated_at))
@@ -784,15 +1081,28 @@ def main() -> int:
     ap.add_argument(
         "--chunk-size",
         type=int,
-        default=500,
-        help="Statements per SQL chunk file (default: 500)",
+        default=2000,
+        help="Statements per SQL chunk file (default: 2000)",
+    )
+    ap.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Optional maximum number of problems to emit (default: all)",
     )
     args = ap.parse_args()
     if args.chunk_size <= 0:
         print("--chunk-size must be positive", file=sys.stderr)
         return 1
+    if args.limit is not None and args.limit <= 0:
+        print("--limit must be positive", file=sys.stderr)
+        return 1
 
-    total, chunk_paths, counts = generate_frontier_sql(output_dir=args.output_dir, chunk_size=args.chunk_size)
+    total, chunk_paths, counts = generate_frontier_sql(
+        output_dir=args.output_dir,
+        chunk_size=args.chunk_size,
+        limit=args.limit,
+    )
     print(f"Generated {total} frontier problems across {len(counts)} families into {len(chunk_paths)} chunks:")
     for fam, cnt in sorted(counts.items()):
         print(f"  {fam:22s}: {cnt}")

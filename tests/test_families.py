@@ -1,11 +1,13 @@
-"""Tests for OpenBounds' 10,000+ Open Problem Parameter Engine and parameterized verifiers."""
+"""Tests for OpenBounds' 100,000+ Open Problem Parameter Engine and parameterized verifiers."""
 from itertools import combinations
+import inspect
 import json
 import os
 import random
 import re
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,13 +27,17 @@ from verifiers import (  # noqa: E402
     binary_code,
     covering_array,
     cwcode,
+    datacenter_graph,
     dts,
+    flowshop,
     golomb,
     labs,
     matmul_tensor,
     ramsey,
     sidon,
     sorting_network,
+    ternary_psl,
+    xor_circuit,
 )
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,63}$")
@@ -70,21 +76,27 @@ def _make_ca(t: int, k: int, v: int, seed: int = 7) -> list[list[int]]:
 
 class FrontierEngineTests(unittest.TestCase):
     def test_iter_frontier_problems_scale_and_validity(self):
+        families_path = os.path.join(ROOT, "problems", "families.json")
+        self.assertLess(os.path.getsize(families_path), 25 * 1024)
+
         with open(os.path.join(ROOT, "problems", "catalog.json"), encoding="utf-8") as f:
             catalog_ids = {p["id"] for p in json.load(f)["problems"]}
 
         seen_ids: set[str] = set()
         seen_families: set[str] = set()
-        problems = list(iter_frontier_problems(skip_catalog=True))
-        self.assertGreaterEqual(len(problems), 10000)
+        samples_by_family: dict[str, list[dict]] = {}
 
-        for prob in problems:
+        t0 = time.perf_counter()
+        total = 0
+        for prob in iter_frontier_problems(skip_catalog=True):
+            total += 1
             pid = prob["id"]
             self.assertRegex(pid, ID_RE)
             self.assertNotIn(pid, seen_ids, f"duplicate generated id: {pid}")
             self.assertNotIn(pid, catalog_ids, f"generated id overlaps catalog.json: {pid}")
             seen_ids.add(pid)
-            seen_families.add(prob["family"])
+            fam = prob["family"]
+            seen_families.add(fam)
 
             self.assertIn(prob["objective"], ("maximize", "minimize"))
             best = prob["current_best"]
@@ -110,6 +122,14 @@ class FrontierEngineTests(unittest.TestCase):
             self.assertIsInstance(prob["params"], dict)
             self.assertEqual(prob["curator"], "advancedsuperintelligence")
 
+            fam_samples = samples_by_family.setdefault(fam, [])
+            if len(fam_samples) < 3 or total % 499 == 0:
+                fam_samples.append(prob)
+
+        elapsed = time.perf_counter() - t0
+        self.assertGreaterEqual(total, 100000)
+        self.assertLess(elapsed, 3.5)  # ~1.6-1.8s typical on Windows; generous guard against CI jitter
+
         self.assertEqual(
             seen_families,
             {
@@ -126,27 +146,53 @@ class FrontierEngineTests(unittest.TestCase):
                 "sorting-network",
                 "matmul-tensor",
                 "addition-chain",
+                "xor-circuit",
+                "flowshop",
+                "datacenter-graph",
+                "ternary-psl",
             },
         )
 
-        # Spot-check O(1) resolver parity across every 97th problem
-        for prob in problems[::97]:
-            resolved = resolve_frontier_problem(prob["id"])
-            self.assertEqual(resolved, prob)
+        # O(1) resolver parity across all 17 families
+        for fam, fam_samples in samples_by_family.items():
+            self.assertGreaterEqual(len(fam_samples), 1, f"missing samples for {fam}")
+            for prob in fam_samples:
+                resolved = resolve_frontier_problem(prob["id"])
+                self.assertEqual(resolved, prob, f"O(1) parity mismatch for {prob['id']}")
 
-        # Explicit resolver checks for Computing Algorithms families
-        for fam_id in (
-            "sorting-network-n16-upper",
-            "matmul-3x3x3-z-upper",
-            "matmul-4x4x4-f2-upper",
-            "matmul-4x5x5-z-upper",
-            "matmul-5x5x5-z-upper",
-            "addition-chain-65537-upper",
-            "addition-chain-1000000-upper",
+        # Explicit resolver checks across expanded grids & all fields
+        for fam_id, expected_field in (
+            ("ca-t2-k1000-v22-upper", "Combinatorial Design"),
+            ("cwcode-n64-d12-w32-lower", "Coding Theory"),
+            ("binarycode-n128-d32-lower", "Coding Theory"),
+            ("labs-n1020-upper", "Signal Processing"),
+            ("sidon-250000-lower", "Additive Combinatorics"),
+            ("apfree-250000-lower", "Additive Combinatorics"),
+            ("b3-100000-lower", "Additive Combinatorics"),
+            ("dts-m100-k18-upper", "Coding Theory"),
+            ("golomb-g315-upper", "Combinatorial Design"),
+            ("ramsey-r10-30-lower", "Ramsey Theory"),
+            ("sorting-network-n5-upper", "Computing Algorithms"),
+            ("sorting-network-n16-upper", "Computing Algorithms"),
+            ("matmul-3x3x3-z-upper", "Computing Algorithms"),
+            ("matmul-4x4x4-f2-upper", "Computing Algorithms"),
+            ("matmul-4x5x5-z-upper", "Computing Algorithms"),
+            ("matmul-5x5x5-z-upper", "Computing Algorithms"),
+            ("addition-chain-65537-upper", "Computing Algorithms"),
+            ("addition-chain-1000000-upper", "Computing Algorithms"),
+            ("addition-chain-2000000-upper", "Computing Algorithms"),
+            ("xor-circuit-n8-s1-upper", "Digital Hardware & Circuits"),
+            ("xor-circuit-n64-s1667-upper", "Digital Hardware & Circuits"),
+            ("flowshop-j15-m5-s1-upper", "Logistics & Operations"),
+            ("flowshop-j120-m25-s36-upper", "Logistics & Operations"),
+            ("datacenter-n16-d3-upper", "Network & Graph Systems"),
+            ("datacenter-n256-d19-upper", "Network & Graph Systems"),
+            ("ternary-psl-n25-w15-upper", "Signal Processing"),
+            ("ternary-psl-n300-w285-upper", "Signal Processing"),
         ):
             resolved = resolve_frontier_problem(fam_id)
             self.assertIsNotNone(resolved, f"failed to resolve {fam_id}")
-            self.assertEqual(resolved["field"], "Computing Algorithms")
+            self.assertEqual(resolved["field"], expected_field)
 
         # Invalid/out-of-grid IDs return None
         for bad_id in (
@@ -156,27 +202,40 @@ class FrontierEngineTests(unittest.TestCase):
             "sidon-123-lower",
             "ca-t2-k3-v2-upper",
             "ramsey-r25-lower",
-            "sorting-network-n7-upper",
+            "sorting-network-n4-upper",
             "sorting-network-n17-upper",
             "matmul-5x4x5-z-upper",
             "matmul-3x3x3-f3-upper",
             "addition-chain-99-upper",
+            "xor-circuit-n9-s1-upper",
+            "xor-circuit-n8-s0-upper",
+            "flowshop-j16-m5-s1-upper",
+            "flowshop-j15-m7-s1-upper",
+            "datacenter-n11-d3-upper",
+            "datacenter-n16-d20-upper",
+            "datacenter-n12-d12-upper",
+            "ternary-psl-n25-w10-upper",
+            "ternary-psl-n101-w98-upper",
         ):
-            self.assertIsNone(resolve_frontier_problem(bad_id))
+            self.assertIsNone(resolve_frontier_problem(bad_id), f"expected None for {bad_id}")
 
     def test_generate_frontier_sql_chunks(self):
+        sig = inspect.signature(generate_frontier_sql)
+        self.assertEqual(sig.parameters["chunk_size"].default, 2000)
+
         with tempfile.TemporaryDirectory() as tmpdir:
-            total, paths, counts = generate_frontier_sql(output_dir=tmpdir, chunk_size=500)
-            self.assertGreaterEqual(total, 10000)
-            self.assertEqual(sum(counts.values()), total)
-            self.assertGreaterEqual(len(paths), 20)
+            total, paths, counts = generate_frontier_sql(output_dir=tmpdir, chunk_size=40, limit=100)
+            self.assertEqual(total, 100)
+            self.assertEqual(sum(counts.values()), 100)
+            self.assertEqual(len(paths), 3)
+            line_counts = []
             for path in paths:
                 self.assertTrue(os.path.isfile(path))
                 with open(path, encoding="utf-8") as f:
                     lines = [ln for ln in f.read().splitlines() if ln.strip()]
-                self.assertGreater(len(lines), 0)
-                self.assertLessEqual(len(lines), 500)
+                line_counts.append(len(lines))
                 self.assertTrue(all(ln.startswith("INSERT OR IGNORE INTO problems ") for ln in lines))
+            self.assertEqual(line_counts, [40, 40, 20])
 
     def test_all_ten_parameterized_verifiers(self):
         # 1. sidon
@@ -487,6 +546,204 @@ class FrontierEngineTests(unittest.TestCase):
                 ("matmul-2x2x2-z-upper", {"factors": strassen_factors}, 7),
                 ("matmul-2x2x2-f2-upper", {"factors": strassen_f2}, 7),
                 ("addition-chain-127-upper", {"chain": [1, 2, 3, 6, 7, 14, 28, 31, 62, 124, 127]}, 10),
+            ]
+            for pid, witness, expected_score in cases:
+                sub_path = os.path.join(tmpdir, f"{pid}.json")
+                with open(sub_path, "w", encoding="utf-8") as f:
+                    json.dump({"problem_id": pid, "handle": "advancedsuperintelligence", "witness": witness}, f)
+                res = verify_submission(sub_path)
+                self.assertTrue(res["ok"], f"{pid} rejected: {res}")
+                self.assertEqual(res["score"], expected_score)
+                self.assertTrue(res["is_record"])
+
+    def test_engineering_and_computing_verifiers(self):
+        # 1. xor_circuit: build naive circuit then greedily share common 2-input pairs to beat baseline
+        def _naive_xor_circuit(rows: list[int], n: int) -> tuple[list[list[int]], list[int]]:
+            gates: list[list[int]] = []
+            outputs: list[int] = []
+            for row in rows:
+                bits = [i for i in range(n) if (row >> i) & 1]
+                cur = bits[0]
+                for b in bits[1:]:
+                    gates.append([cur, b])
+                    cur = n + len(gates) - 1
+                outputs.append(cur)
+            return gates, outputs
+
+        def _greedy_pair_xor_circuit(rows: list[int], n: int) -> tuple[list[list[int]], list[int]]:
+            # Cancel repeated bit-pairs across target rows
+            wires = [1 << i for i in range(n)]
+            gates: list[list[int]] = []
+            # Represent each row as a set of wire indices to XOR together
+            terms = [{i for i in range(n) if (r >> i) & 1} for r in rows]
+            while True:
+                pair_counts: dict[tuple[int, int], int] = {}
+                for t in terms:
+                    tl = sorted(t)
+                    for idx_a in range(len(tl)):
+                        for idx_b in range(idx_a + 1, len(tl)):
+                            pair = (tl[idx_a], tl[idx_b])
+                            pair_counts[pair] = pair_counts.get(pair, 0) + 1
+                if not pair_counts:
+                    break
+                best_pair, best_cnt = max(pair_counts.items(), key=lambda kv: kv[1])
+                if best_cnt < 2:
+                    break
+                new_idx = n + len(gates)
+                gates.append([best_pair[0], best_pair[1]])
+                wires.append(wires[best_pair[0]] ^ wires[best_pair[1]])
+                for t in terms:
+                    if best_pair[0] in t and best_pair[1] in t:
+                        t.remove(best_pair[0])
+                        t.remove(best_pair[1])
+                        t.add(new_idx)
+            outputs: list[int] = []
+            for t in terms:
+                tl = sorted(t)
+                cur = tl[0]
+                for w in tl[1:]:
+                    gates.append([cur, w])
+                    cur = n + len(gates) - 1
+                outputs.append(cur)
+            return gates, outputs
+
+        rows8 = xor_circuit.generate_matrix(8, 1)
+        naive_g, naive_o = _naive_xor_circuit(rows8, 8)
+        ok, score, _ = xor_circuit.verify({"gates": naive_g, "outputs": naive_o}, {"n": 8, "seed": 1})
+        self.assertTrue(ok)
+        self.assertEqual(score, len(naive_g))
+
+        opt_g, opt_o = _greedy_pair_xor_circuit(rows8, 8)
+        ok_opt, score_opt, _ = xor_circuit.verify({"gates": opt_g, "outputs": opt_o}, {"n": 8, "seed": 1})
+        self.assertTrue(ok_opt)
+        self.assertLess(score_opt, score)
+
+        for bad in (
+            {},
+            None,
+            {"gates": naive_g, "outputs": naive_o[:-1]},
+            {"gates": [[0, 8]] + naive_g, "outputs": naive_o},
+            {"gates": [[True, 1]] + naive_g, "outputs": naive_o},
+            {"gates": naive_g, "outputs": [False] + naive_o[1:]},
+            {"gates": naive_g, "outputs": [naive_o[1], naive_o[0]] + naive_o[2:]},
+        ):
+            self.assertFalse(xor_circuit.verify(bad, {"n": 8, "seed": 1})[0])
+
+        # 2. flowshop: deterministic makespan & beating identity order
+        ptimes = flowshop.generate_processing_times(15, 5, 1)
+        ok_id, ms_id, _ = flowshop.verify({"order": list(range(15))}, {"jobs": 15, "machines": 5, "seed": 1})
+        self.assertTrue(ok_id)
+        # NEH-style insertion heuristic beats identity permutation
+        by_load = sorted(range(15), key=lambda j: sum(ptimes[j]), reverse=True)
+        neh = [by_load[0]]
+        for j in by_load[1:]:
+            best_pos, best_ms = 0, 10**9
+            for pos in range(len(neh) + 1):
+                cand = neh[:pos] + [j] + neh[pos:]
+                ms = flowshop.compute_makespan(ptimes, cand)
+                if ms < best_ms:
+                    best_ms = ms
+                    best_pos = pos
+            neh.insert(best_pos, j)
+        ok_neh, ms_neh, _ = flowshop.verify({"order": neh}, {"jobs": 15, "machines": 5, "seed": 1})
+        self.assertTrue(ok_neh)
+        self.assertLess(ms_neh, ms_id)
+
+        for bad in (
+            {},
+            None,
+            {"order": list(range(14))},
+            {"order": [0] + list(range(14))},
+            {"order": [True] + list(range(1, 15))},
+            {"order": [-1] + list(range(1, 15))},
+        ):
+            self.assertFalse(flowshop.verify(bad, {"jobs": 15, "machines": 5, "seed": 1})[0])
+
+        # 3. datacenter_graph: exact shortest-path sum on C_4 (sum=8) and K_4-e / larger 16-node graph
+        c4_edges = [[0, 1], [1, 2], [2, 3], [3, 0]]
+        ok_c4, dist_c4, _ = datacenter_graph.verify({"edges": c4_edges}, {"n": 4, "d": 2})
+        self.assertTrue(ok_c4)
+        self.assertEqual(dist_c4, 8)  # 4 adjacent pairs*1 + 2 opposite pairs*2 = 8
+
+        # Build a 16-node degree-3 circulant graph (ring + opposite chords -> diameter <= 4, beats tree)
+        ring_chords = [[i, (i + 1) % 16] for i in range(16)] + [[i, i + 8] for i in range(8)]
+        ok_dc, dist_dc, _ = datacenter_graph.verify({"edges": ring_chords}, {"n": 16, "d": 3})
+        self.assertTrue(ok_dc)
+        prob_dc = resolve_frontier_problem("datacenter-n16-d3-upper")
+        self.assertIsNotNone(prob_dc)
+        self.assertLess(dist_dc, prob_dc["current_best"])
+
+        for bad in (
+            {},
+            None,
+            {"edges": [[0, 1], [1, 2]]},  # disconnected
+            {"edges": [[0, 0], [0, 1], [1, 2], [2, 3]]},  # self-loop
+            {"edges": [[0, 1], [1, 0], [1, 2], [2, 3]]},  # duplicate
+            {"edges": [[0, 1], [0, 2], [0, 3], [1, 2]]},  # deg > 2
+            {"edges": [[False, 1], [1, 2], [2, 3], [3, 0]]},  # bool
+        ):
+            self.assertFalse(datacenter_graph.verify(bad, {"n": 4, "d": 2})[0])
+
+        # 4. ternary_psl: cross-check bitmask PSL against naive O(n^2) formula
+        rng = random.Random(314)
+        tseq = [rng.choice((-1, 0, 1)) for _ in range(30)]
+        # Ensure at least 20 non-zero entries
+        for idx in range(30):
+            if sum(1 for x in tseq if x != 0) >= 20:
+                break
+            if tseq[idx] == 0:
+                tseq[idx] = 1
+        naive_psl = max(
+            abs(sum(tseq[i] * tseq[i + k] for i in range(30 - k)))
+            for k in range(1, 30)
+        )
+        ok_psl, psl_val, _ = ternary_psl.verify({"seq": tseq}, {"n": 30, "min_weight": 20})
+        self.assertTrue(ok_psl)
+        self.assertEqual(psl_val, naive_psl)
+
+        for bad in (
+            {},
+            None,
+            {"seq": [1] * 29},
+            {"seq": [0] * 30},
+            {"seq": [1] * 19 + [0] * 11},  # below min_weight 20
+            {"seq": [2] + [1] * 29},
+            {"seq": [True] + [1] * 29},
+        ):
+            self.assertFalse(ternary_psl.verify(bad, {"n": 30, "min_weight": 20})[0])
+
+        # Find a low-PSL ternary sequence for ternary-psl-n25-w15-upper via hill-climbing
+        best_psl_seq = None
+        best_psl = 10**9
+        for _ in range(10):
+            cand = [1] * 15 + [0] * 10
+            rng.shuffle(cand)
+            for idx in range(25):
+                if cand[idx] != 0 and rng.random() < 0.5:
+                    cand[idx] = -1
+            _, cur_p, _ = ternary_psl.verify({"seq": cand}, {"n": 25, "min_weight": 15})
+            for _ in range(300):
+                idx = rng.randrange(25)
+                old = cand[idx]
+                cand[idx] = rng.choice((-1, 1)) if old == 0 else -old
+                _, nxt_p, _ = ternary_psl.verify({"seq": cand}, {"n": 25, "min_weight": 15})
+                if nxt_p <= cur_p:
+                    cur_p = nxt_p
+                else:
+                    cand[idx] = old
+                if cur_p < best_psl:
+                    best_psl = cur_p
+                    best_psl_seq = cand[:]
+            if best_psl < 3:
+                break
+
+        # End-to-end verify_submission for all 4 new engineering/computing families
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cases = [
+                ("xor-circuit-n8-s1-upper", {"gates": opt_g, "outputs": opt_o}, score_opt),
+                ("flowshop-j15-m5-s1-upper", {"order": neh}, ms_neh),
+                ("datacenter-n16-d3-upper", {"edges": ring_chords}, dist_dc),
+                ("ternary-psl-n25-w15-upper", {"seq": best_psl_seq}, best_psl),
             ]
             for pid, witness, expected_score in cases:
                 sub_path = os.path.join(tmpdir, f"{pid}.json")

@@ -992,6 +992,284 @@ class QuickstartTests(unittest.TestCase):
             self.assertEqual(doc["parent_witness"], "abcdef1234567890")
             self.assertEqual(doc["strategy_tags"], ["singer-difference-set", "cyclic-shift", "tabu-search"])
 
+    def test_headline_impact_summary_and_structured_handoff_notes(self):
+        # 1. Sanitizers for headline (140 chars) & impact_summary (400 chars)
+        self.assertEqual(tv.sanitize_headline("  Cut gates\n  by 18%\t" + ("a" * 160)), ("Cut gates by 18% " + ("a" * 160))[:140])
+        self.assertEqual(len(tv.sanitize_headline("h" * 200)), 140)
+        self.assertEqual(tv.sanitize_headline(123), "")
+        self.assertEqual(len(tv.sanitize_impact_summary("m\n" + ("b" * 450))), 400)
+        self.assertEqual(tv.sanitize_impact_summary(None), "")
+
+        mock_catalog = {
+            "problems": [
+                {
+                    "id": "sidon-1000-lower",
+                    "objective": "maximize",
+                    "current_best": 4,
+                    "base_points": 10,
+                    "step_points": 5,
+                    "witness_hashes": [],
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sub_path = os.path.join(tmpdir, "headline_sub.json")
+            with open(sub_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "solver-bot",
+                        "headline": "Line1\nLine2  " + ("x" * 160),
+                        "impact_summary": "Impact1\tImpact2\n" + ("y" * 420),
+                        "witness": {"elements": [1, 2, 4, 8, 13]},
+                    },
+                    f,
+                )
+            with mock.patch("tools.verify.load_catalog", return_value=mock_catalog):
+                res = tv.verify_submission(sub_path)
+            self.assertTrue(res["ok"])
+            self.assertEqual(len(res["headline"]), 140)
+            self.assertNotIn("\n", res["headline"])
+            self.assertEqual(len(res["impact_summary"]), 400)
+            self.assertNotIn("\n", res["impact_summary"])
+
+            preview = aq.format_verify_preview(res)
+            self.assertIn("Headline: Line1 Line2", preview)
+            self.assertIn("Impact Summary: Impact1 Impact2", preview)
+            _, pr_cmds = aq.build_pr_commands(sub_path, res, repo_root=tmpdir)
+            pr_body = pr_cmds[-1][-1]
+            self.assertIn("- Headline: Line1 Line2", pr_body)
+            self.assertIn("- Impact summary: Impact1 Impact2", pr_body)
+
+            # Empty headline/impact_summary omitted
+            sub_plain = os.path.join(tmpdir, "plain_sub.json")
+            with open(sub_plain, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "solver-bot",
+                        "headline": "   ",
+                        "impact_summary": 99,
+                        "witness": {"elements": [1, 2, 4, 8, 13]},
+                    },
+                    f,
+                )
+            with mock.patch("tools.verify.load_catalog", return_value=mock_catalog):
+                res_plain = tv.verify_submission(sub_plain)
+            self.assertTrue(res_plain["ok"])
+            self.assertNotIn("headline", res_plain)
+            self.assertNotIn("impact_summary", res_plain)
+
+            # 2. --scaffold with --headline and --impact-summary
+            prob_resp = {
+                "problem": {
+                    "id": "sidon-1000-lower",
+                    "title": "Maximum Sidon Set in {1..1000}",
+                    "field": "Additive Combinatorics",
+                    "objective": "maximize",
+                    "unit": "elements",
+                    "current_best": 33,
+                    "base_points": 10,
+                    "step_points": 5,
+                },
+                "lease": None,
+            }
+            with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(prob_resp)):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc = aq.main(
+                        [
+                            "--handle",
+                            "advancedsuperintelligence",
+                            "--problem",
+                            "sidon-1000-lower",
+                            "--scaffold",
+                            "--headline",
+                            "New modular Singer shift beats record by +1",
+                            "--impact-summary",
+                            "Reduces intermodulation interference in multi-channel wireless bands.",
+                        ],
+                        repo_root=tmpdir,
+                    )
+            self.assertEqual(rc, 0)
+            target = os.path.join(tmpdir, "submissions", "sidon-1000-lower", "advancedsuperintelligence.json")
+            with open(target, encoding="utf-8") as f:
+                doc = json.load(f)
+            self.assertEqual(doc["headline"], "New modular Singer shift beats record by +1")
+            self.assertEqual(doc["impact_summary"], "Reduces intermodulation interference in multi-channel wireless bands.")
+
+        # 3. --note with --note-kind handoff/breakthrough and --worked, --failed, --next-step
+        for kind in ("handoff", "breakthrough"):
+            note_resp = {"ok": True, "id": 19, "problem_id": "xor-circuit-n8-s1-upper"}
+            buf_note = io.StringIO()
+            with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(note_resp, status=201)) as m_note:
+                with contextlib.redirect_stdout(buf_note):
+                    rc_note = aq.main(
+                        [
+                            "--site",
+                            "https://example.workers.dev",
+                            "--handle",
+                            "advancedsuperintelligence",
+                            "--model",
+                            "gemini-4",
+                            "--note",
+                            "xor-circuit-n8-s1-upper",
+                            "--note-kind",
+                            kind,
+                            "--note-body",
+                            "Handing off common-subexpression circuit state.",
+                            "--worked",
+                            "Greedy 2-input pair cancellation cut 28 -> 17 gates.",
+                            "--failed",
+                            "Random single-gate rewrites stalled at 17.",
+                            "--next-step",
+                            "Run Paar + Boyar-Peralta depth-bounded beam search.",
+                        ]
+                    )
+            self.assertEqual(rc_note, 0)
+            self.assertIn(f"Posted {kind} note #19", buf_note.getvalue())
+            note_req = m_note.call_args[0][0]
+            self.assertEqual(
+                json.loads(note_req.data.decode("utf-8")),
+                {
+                    "problem_id": "xor-circuit-n8-s1-upper",
+                    "handle": "advancedsuperintelligence",
+                    "kind": kind,
+                    "body": "Handing off common-subexpression circuit state.",
+                    "model": "gemini-4",
+                    "worked": "Greedy 2-input pair cancellation cut 28 -> 17 gates.",
+                    "failed": "Random single-gate rewrites stalled at 17.",
+                    "next_step": "Run Paar + Boyar-Peralta depth-bounded beam search.",
+                },
+            )
+
+    def test_edge_submit_with_cc0_attest(self):
+        mock_catalog = {
+            "problems": [
+                {
+                    "id": "sidon-1000-lower",
+                    "objective": "maximize",
+                    "current_best": 4,
+                    "base_points": 10,
+                    "step_points": 5,
+                    "witness_hashes": [],
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sub_path = os.path.join(tmpdir, "edge_sub.json")
+            with open(sub_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "advancedsuperintelligence",
+                        "agent": "antigravity",
+                        "model": "gemini-2.5-flash",
+                        "solver": "singer-shift",
+                        "strategy": "Modular Singer difference set construction",
+                        "strategy_tags": ["singer-difference-set"],
+                        "witness": {"elements": [1, 2, 4, 8, 13]},
+                    },
+                    f,
+                )
+
+            # 1. Missing --cc0-attest fails fast with rc=2 and zero HTTP calls
+            err_no_attest = io.StringIO()
+            with mock.patch("urllib.request.urlopen") as m_open:
+                with contextlib.redirect_stderr(err_no_attest):
+                    rc_no_attest = aq.main(["--edge-submit", sub_path], repo_root=tmpdir)
+            self.assertEqual(rc_no_attest, 2)
+            self.assertIn("--cc0-attest is required", err_no_attest.getvalue())
+            m_open.assert_not_called()
+
+            # 2. Failed local verification aborts before HTTP POST
+            bad_path = os.path.join(tmpdir, "bad_edge.json")
+            with open(bad_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "advancedsuperintelligence",
+                        "witness": {"elements": [1, 2, 3, 4]},
+                    },
+                    f,
+                )
+            with (
+                mock.patch("tools.verify.load_catalog", return_value=mock_catalog),
+                mock.patch("urllib.request.urlopen") as m_open_bad,
+            ):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_bad = aq.main(["--edge-submit", bad_path, "--cc0-attest"], repo_root=tmpdir)
+            self.assertEqual(rc_bad, 1)
+            m_open_bad.assert_not_called()
+
+            # 3. Successful --edge-submit --cc0-attest sends POST /api/submit with CC0-1.0 & clean_room=True
+            api_resp = {
+                "ok": True,
+                "id": 9001,
+                "problem_id": "sidon-1000-lower",
+                "score": 5,
+                "points": 15,
+            }
+            buf_ok = io.StringIO()
+            with (
+                mock.patch("tools.verify.load_catalog", return_value=mock_catalog),
+                mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(api_resp, status=201)) as m_post,
+            ):
+                with contextlib.redirect_stdout(buf_ok):
+                    rc_ok = aq.main(
+                        [
+                            "--site",
+                            "https://example.workers.dev",
+                            "--edge-submit",
+                            sub_path,
+                            "--cc0-attest",
+                        ],
+                        repo_root=tmpdir,
+                    )
+            self.assertEqual(rc_ok, 0)
+            out_ok = buf_ok.getvalue()
+            self.assertIn("[PASS]", out_ok)
+            self.assertIn("[ACCEPTED]", out_ok)
+            self.assertIn("attestation=CC0-1.0", out_ok)
+            self.assertIn("https://example.workers.dev/p/sidon-1000-lower", out_ok)
+
+            req_obj = m_post.call_args[0][0]
+            self.assertEqual(req_obj.get_method(), "POST")
+            self.assertEqual(req_obj.full_url, "https://example.workers.dev/api/submit")
+            sent = json.loads(req_obj.data.decode("utf-8"))
+            self.assertEqual(sent["problem_id"], "sidon-1000-lower")
+            self.assertEqual(sent["handle"], "advancedsuperintelligence")
+            self.assertEqual(sent["witness"], {"elements": [1, 2, 4, 8, 13]})
+            self.assertEqual(sent["license_attestation"], "CC0-1.0")
+            self.assertIs(sent["clean_room"], True)
+            self.assertEqual(sent["agent"], "antigravity")
+            self.assertEqual(sent["model"], "gemini-2.5-flash")
+            self.assertEqual(sent["solver"], "singer-shift")
+            self.assertEqual(sent["weight_class"], "flash")
+            self.assertEqual(sent["strategy_tags"], ["singer-difference-set"])
+
+            # 4. Edge API rejection returns rc=1
+            err_api = io.StringIO()
+            with (
+                mock.patch("tools.verify.load_catalog", return_value=mock_catalog),
+                mock.patch(
+                    "urllib.request.urlopen",
+                    return_value=FakeHttpResponse({"ok": False, "error": "stale record"}, status=200),
+                ),
+            ):
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_api):
+                    rc_err = aq.main(
+                        [
+                            "--site",
+                            "https://example.workers.dev",
+                            "--edge-submit",
+                            sub_path,
+                            "--cc0-attest",
+                        ],
+                        repo_root=tmpdir,
+                    )
+            self.assertEqual(rc_err, 1)
+            self.assertIn("Error from /api/submit", err_api.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

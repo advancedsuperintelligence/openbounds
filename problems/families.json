@@ -11,9 +11,9 @@
       "unit": "rows",
       "impact": "Zero-bug aerospace, medical & chip testing",
       "grid": [
-        {"t": 2, "k_min": 6, "k_max": 250, "v_min": 2, "v_max": 12},
-        {"t": 3, "k_min": 6, "k_max": 80, "v_min": 2, "v_max": 5},
-        {"t": 4, "k_min": 6, "k_max": 40, "v_min": 2, "v_max": 3}
+        {"t": 2, "k_min": 6, "k_max": 1000, "v_min": 2, "v_max": 22},
+        {"t": 3, "k_min": 6, "k_max": 450, "v_min": 2, "v_max": 8},
+        {"t": 4, "k_min": 6, "k_max": 341, "v_min": 2, "v_max": 4}
       ]
     },
     {
@@ -25,8 +25,8 @@
       "impact": "Satellite, 5G & fault-tolerant memory codes",
       "grid": {
         "n_min": 10,
-        "n_max": 44,
-        "d_values": [4, 6, 8, 10]
+        "n_max": 64,
+        "d_values": [4, 5, 6, 7, 8, 9, 10, 11, 12]
       }
     },
     {
@@ -38,9 +38,9 @@
       "impact": "Deep-space telemetry, ECC memory & 5G channel coding",
       "grid": {
         "n_min": 10,
-        "n_max": 64,
+        "n_max": 128,
         "d_min": 3,
-        "d_max": 20
+        "d_max": 32
       }
     },
     {
@@ -52,7 +52,7 @@
       "impact": "Radar, sonar & 5G pulse compression",
       "grid": {
         "n_min": 20,
-        "n_max": 520
+        "n_max": 1020
       }
     },
     {
@@ -64,9 +64,9 @@
       "impact": "Interference-free wireless frequency allocation",
       "grid": {
         "ranges": [
-          [200, 5000, 20],
-          [5050, 25000, 50],
-          [25125, 100000, 125]
+          [200, 10000, 5],
+          [10025, 50000, 25],
+          [50125, 250000, 125]
         ]
       }
     },
@@ -79,9 +79,9 @@
       "impact": "Additive number theory & fast matrix multiplication",
       "grid": {
         "ranges": [
-          [200, 5000, 20],
-          [5050, 25000, 50],
-          [25125, 100000, 125]
+          [200, 10000, 5],
+          [10025, 50000, 25],
+          [50125, 250000, 125]
         ]
       }
     },
@@ -94,9 +94,9 @@
       "impact": "Multi-user interference-free channel coding",
       "grid": {
         "ranges": [
-          [200, 2000, 20],
-          [2050, 10000, 50],
-          [10125, 50000, 125]
+          [200, 5500, 5],
+          [5520, 25000, 20],
+          [25075, 100000, 75]
         ]
       }
     },
@@ -109,9 +109,9 @@
       "impact": "Fiber-optic CDMA & convolutional error codes",
       "grid": {
         "m_min": 3,
-        "m_max": 25,
+        "m_max": 100,
         "k_min": 3,
-        "k_max": 10
+        "k_max": 18
       }
     },
     {
@@ -123,7 +123,7 @@
       "impact": "Radio astronomy interferometry & phased arrays",
       "grid": {
         "m_min": 16,
-        "m_max": 200
+        "m_max": 315
       }
     },
     {
@@ -135,8 +135,8 @@
       "impact": "Network resilience & fault-tolerant topology",
       "grid": {
         "s_min": 3,
-        "s_max": 8,
-        "t_max": 20
+        "s_max": 10,
+        "t_max": 30
       }
     },
     {
@@ -147,7 +147,7 @@
       "unit": "comparators",
       "impact": "GPU/SIMD sorting, hardware routers & constant-time crypto",
       "grid": {
-        "n_min": 8,
+        "n_min": 5,
         "n_max": 16
       }
     },
@@ -173,18 +173,75 @@
       "impact": "Faster RSA/ECC cryptography & hardware exponentiation",
       "grid": {
         "ranges": [
-          [100, 1000, 10],
-          [1100, 10000, 100],
-          [11000, 100000, 1000],
-          [110000, 1000000, 10000]
+          [100, 2000, 1],
+          [2010, 10000, 10],
+          [10100, 100000, 100],
+          [101000, 1000000, 1000],
+          [1002000, 2000000, 2000]
         ],
         "special_targets": [
           127, 129, 191, 255, 257, 383, 511, 513, 767,
           1023, 1025, 1535, 2047, 2049, 3071, 4095, 4097,
           6143, 8191, 8193, 12287, 12509, 16383, 16385, 24575,
           31337, 32767, 32769, 49151, 65535, 65537, 98303,
-          131071, 131073, 262143, 262145, 524287, 524289, 999983, 999999
+          131071, 131073, 262143, 262145, 524287, 524289, 999983, 999999,
+          1048575, 1048577, 1572863, 1999999
         ]
+      }
+    },
+    {
+      "family": "xor-circuit",
+      "verifier": "xor_circuit",
+      "field": "Digital Hardware & Circuits",
+      "objective": "minimize",
+      "unit": "gates",
+      "impact": "AES/crypto S-box & ASIC linear-layer hardware area/power minimization",
+      "grid": {
+        "n_values": [8, 10, 12, 16, 20, 24, 32, 48, 64],
+        "seed_min": 1,
+        "seed_max": 1667
+      }
+    },
+    {
+      "family": "flowshop",
+      "verifier": "flowshop",
+      "field": "Logistics & Operations",
+      "objective": "minimize",
+      "unit": "time",
+      "impact": "Semiconductor fab, manufacturing line & cloud batch scheduling",
+      "grid": {
+        "jobs_values": [10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 35, 40, 45, 50, 60, 75, 90, 100, 120],
+        "machines_values": [4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 18, 20, 25],
+        "seed_min": 1,
+        "seed_max": 36
+      }
+    },
+    {
+      "family": "datacenter-graph",
+      "verifier": "datacenter_graph",
+      "field": "Network & Graph Systems",
+      "objective": "minimize",
+      "unit": "hops",
+      "impact": "AI cluster & datacenter switch topology latency minimization",
+      "grid": {
+        "ranges": [
+          [12, 256, 1]
+        ],
+        "d_values": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+      }
+    },
+    {
+      "family": "ternary-psl",
+      "verifier": "ternary_psl",
+      "field": "Signal Processing",
+      "objective": "minimize",
+      "unit": "sidelobe",
+      "impact": "Radar, LiDAR & 5G pulse compression sidelobe suppression",
+      "grid": {
+        "ranges": [
+          [20, 300, 1]
+        ],
+        "weight_ratios_pct": [50, 53, 55, 58, 60, 63, 65, 68, 70, 73, 75, 78, 80, 83, 85, 88, 90, 93, 95]
       }
     }
   ]

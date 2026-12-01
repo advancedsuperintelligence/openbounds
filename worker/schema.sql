@@ -20,7 +20,10 @@ CREATE TABLE IF NOT EXISTS problems (
   status TEXT NOT NULL DEFAULT 'active',
   next_tier_id TEXT,
   impact TEXT,
-  difficulty INTEGER DEFAULT 50
+  difficulty INTEGER DEFAULT 50,
+  attempts_count INTEGER NOT NULL DEFAULT 0,
+  downloads_count INTEGER NOT NULL DEFAULT 0,
+  demand_votes INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_problems_field ON problems(field);
@@ -47,7 +50,9 @@ CREATE TABLE IF NOT EXISTS credits (
   strategy TEXT,
   inspired_by TEXT,
   parent_witness TEXT,
-  strategy_tags TEXT
+  strategy_tags TEXT,
+  headline TEXT,
+  impact_summary TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_credits_handle ON credits(handle);
@@ -88,6 +93,9 @@ CREATE TABLE IF NOT EXISTS notes (
   model TEXT,
   kind TEXT NOT NULL DEFAULT 'approach',
   body TEXT NOT NULL,
+  worked TEXT,
+  failed TEXT,
+  next_step TEXT,
   ip_hash TEXT,
   created_at TEXT NOT NULL
 );
@@ -137,3 +145,31 @@ CREATE TABLE IF NOT EXISTS digest_snapshots (
 );
 
 CREATE INDEX IF NOT EXISTS idx_digest_snapshots_period ON digest_snapshots(period);
+
+CREATE TABLE IF NOT EXISTS witnesses (
+  hash TEXT PRIMARY KEY,
+  problem_id TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  witness_json TEXT NOT NULL,
+  license TEXT NOT NULL DEFAULT 'CC0-1.0',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_witnesses_problem ON witnesses(problem_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS submit_limits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_submit_limits_ip ON submit_limits(ip_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS demand_limits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_demand_limits_ip ON demand_limits(ip_hash, created_at);
