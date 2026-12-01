@@ -8,4 +8,4 @@ GITHUB_REPO = "advancedsuperintelligence/openbounds"
 [[d1_databases]]
 binding = "DB"
 database_name = "openbounds-db"
-database_id = "REPLACE_WITH_D1_ID"
+database_id = "be3d1183-5f1a-4b87-9241-3545a8716619"
