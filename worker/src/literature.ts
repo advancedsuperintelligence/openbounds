@@ -397,9 +397,9 @@ export const REVIEWED_CATALOG: Record<string, ReviewedEntry> = {
   },
   "cwcode-n21-d6-w7-lower": {
     catalog_status: "frontier",
-    published_best: 570,
+    published_best: 571,
     proven_optimal: false,
-    primary_citation_label: "Brouwer Constant-Weight Code Table — A(21,6,7) in [570, 828]",
+    primary_citation_label: "Brouwer Constant-Weight Code Table — A(21,6,7) in [571, 828]",
     primary_citation_url: "https://www.win.tue.nl/~aeb/codes/Andw.html",
     review_date: "2026-12-01",
     units: "codewords",
@@ -437,9 +437,9 @@ export const REVIEWED_CATALOG: Record<string, ReviewedEntry> = {
   },
   "cwcode-n27-d8-w8-lower": {
     catalog_status: "frontier",
-    published_best: 778,
+    published_best: 780,
     proven_optimal: false,
-    primary_citation_label: "Brouwer Constant-Weight Code Table — A(27,8,8) in [778, 1252]",
+    primary_citation_label: "Brouwer Constant-Weight Code Table — A(27,8,8) in [780, 1252]",
     primary_citation_url: "https://www.win.tue.nl/~aeb/codes/Andw.html",
     review_date: "2026-12-01",
     units: "codewords",
