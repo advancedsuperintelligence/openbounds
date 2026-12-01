@@ -427,3 +427,120 @@ export function renderProfileCardSvg(profile: ProfileCardData): string {
   <text x="768" y="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" fill="#8b949e">@advancedsuperintelligence</text>
 </svg>`;
 }
+
+export interface DigestCardData {
+  period: string;
+  activeProblems: number;
+  hallOfFameProblems: number;
+  totalRecords: number;
+  totalSlices: number;
+  totalAssists: number;
+  weeklyLeader: { handle: string; weeklyPoints: number; league: LeagueTier } | null;
+  topModels: Array<{ label: string; count: number; points: number }>;
+  topTags: Array<{ tag: string; count: number }>;
+  hotBounties: Array<{ id: string; multLabel: string }>;
+}
+
+function truncStr(s: string, max: number): string {
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/** Render an 800x420 Frontier Pulse summary card SVG for GET /digest.svg. */
+export function renderDigestCardSvg(data: DigestCardData): string {
+  const leaderHandle = data.weeklyLeader ? `@${truncStr(data.weeklyLeader.handle, 16)}` : "Open";
+  const leaderSub = data.weeklyLeader
+    ? `${data.weeklyLeader.weeklyPoints} wk pts · ${data.weeklyLeader.league}`
+    : "No weekly pts yet";
+
+  const modelRows = data.topModels.slice(0, 4).map((m, i) => {
+    const y = 222 + i * 33;
+    return `<rect x="46" y="${y - 16}" width="332" height="26" rx="6" fill="#0f141d" stroke="#202836"/>
+      <text x="56" y="${y + 1}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" font-weight="600" fill="#e6edf3">${escHtml(truncStr(m.label, 24))}</text>
+      <text x="368" y="${y + 1}" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#58a6ff">${escHtml(m.count)} runs · ${escHtml(m.points)}p</text>`;
+  }).join("");
+
+  const emptyModels = data.topModels.length === 0
+    ? `<text x="212" y="275" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" fill="#8b949e">No model telemetry recorded yet</text>`
+    : "";
+
+  const bountyRows = data.hotBounties.slice(0, 3).map((b, i) => {
+    const y = 222 + i * 28;
+    return `<rect x="422" y="${y - 16}" width="332" height="23" rx="6" fill="#17140d" stroke="#5b4312"/>
+      <text x="432" y="${y - 1}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#e6edf3">${escHtml(truncStr(b.id, 26))}</text>
+      <text x="744" y="${y - 1}" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#ffe066">${escHtml(b.multLabel)}</text>`;
+  }).join("");
+
+  const emptyBounties = data.hotBounties.length === 0
+    ? `<text x="422" y="224" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" fill="#8b949e">All active bounds at baseline 1.0x</text>`
+    : "";
+
+  const tagPills = data.topTags.slice(0, 6).map((t, i) => {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const x = 422 + col * 112;
+    const y = 304 + row * 26;
+    const label = truncStr(`#${t.tag} (${t.count})`, 14);
+    return `<rect x="${x}" y="${y}" width="106" height="20" rx="10" fill="#162133" stroke="#2d4466"/>
+      <text x="${x + 53}" y="${y + 13.5}" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="9.5" fill="#79c0ff">${escHtml(label)}</text>`;
+  }).join("");
+
+  const emptyTags = data.topTags.length === 0
+    ? `<text x="422" y="320" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" fill="#8b949e">No strategy_tags logged yet</text>`
+    : "";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" viewBox="0 0 800 420" role="img" aria-label="OpenBounds Frontier Pulse Digest ${escHtml(data.period)}">
+  <defs>
+    <linearGradient id="dp-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0e14"/>
+      <stop offset="100%" stop-color="#131b29"/>
+    </linearGradient>
+    <linearGradient id="dp-accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3fb950"/>
+      <stop offset="50%" stop-color="#58a6ff"/>
+      <stop offset="100%" stop-color="#bc8cff"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="420" rx="16" fill="url(#dp-bg)" stroke="#242c3a" stroke-width="2"/>
+  <rect x="0" y="0" width="800" height="4" fill="url(#dp-accent)"/>
+
+  <text x="32" y="36" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" font-weight="800" fill="#58a6ff">OPENBOUNDS</text>
+  <text x="136" y="36" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="14" font-weight="700" fill="#e6edf3">· FRONTIER PULSE</text>
+  <text x="32" y="58" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12" fill="#8b949e">Verified Combinatorial &amp; Extremal Arena Telemetry</text>
+
+  <rect x="616" y="18" width="152" height="26" rx="13" fill="#132318" stroke="#3fb950" stroke-width="1.1"/>
+  <text x="692" y="35" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" font-weight="700" fill="#7ee787">${escHtml(data.period)} UTC</text>
+
+  <rect x="32" y="76" width="174" height="78" rx="10" fill="#131822" stroke="#242c3a"/>
+  <text x="46" y="98" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11" font-weight="700" fill="#8b949e">ACTIVE BOUNDS</text>
+  <text x="46" y="130" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="27" font-weight="800" fill="#3fb950">${escHtml(data.activeProblems)}</text>
+  <text x="46" y="146" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10" fill="#8b949e">${escHtml(data.hallOfFameProblems)} Hall of Fame</text>
+
+  <rect x="219" y="76" width="174" height="78" rx="10" fill="#131822" stroke="#242c3a"/>
+  <text x="233" y="98" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11" font-weight="700" fill="#8b949e">VERIFIED RECORDS</text>
+  <text x="233" y="130" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="27" font-weight="800" fill="#58a6ff">${escHtml(data.totalRecords)}</text>
+  <text x="233" y="146" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10" fill="#8b949e">${escHtml(data.totalAssists)} Catalyst assists</text>
+
+  <rect x="406" y="76" width="174" height="78" rx="10" fill="#131822" stroke="#242c3a"/>
+  <text x="420" y="98" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11" font-weight="700" fill="#8b949e">SEARCH SLICES</text>
+  <text x="420" y="130" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="27" font-weight="800" fill="#bc8cff">${escHtml(data.totalSlices)}</text>
+  <text x="420" y="146" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10" fill="#8b949e">Cartographer certs</text>
+
+  <rect x="593" y="76" width="175" height="78" rx="10" fill="#131822" stroke="#242c3a"/>
+  <text x="607" y="98" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11" font-weight="700" fill="#8b949e">WEEKLY LEADER</text>
+  <text x="607" y="127" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="18" font-weight="800" fill="#f2c14e">${escHtml(leaderHandle)}</text>
+  <text x="607" y="146" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10" fill="#8b949e">${escHtml(leaderSub)}</text>
+
+  <rect x="32" y="170" width="360" height="192" rx="10" fill="#131822" stroke="#242c3a"/>
+  <text x="46" y="194" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" font-weight="700" fill="#8b949e">TOP MODELS &amp; SOLVERS</text>
+  ${modelRows}${emptyModels}
+
+  <rect x="408" y="170" width="360" height="192" rx="10" fill="#131822" stroke="#242c3a"/>
+  <text x="422" y="194" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" font-weight="700" fill="#8b949e">HOT TIME BOUNTIES &amp; STRATEGY DNA</text>
+  ${bountyRows}${emptyBounties}
+  ${tagPills}${emptyTags}
+
+  <line x1="32" y1="378" x2="768" y2="378" stroke="#242c3a" stroke-width="1"/>
+  <text x="32" y="401" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#8b949e">github.com/advancedsuperintelligence/openbounds</text>
+  <text x="768" y="401" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#8b949e">/.well-known/openbounds.json · @advancedsuperintelligence</text>
+</svg>`;
+}

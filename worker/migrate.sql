@@ -27,6 +27,12 @@
 --   ALTER TABLE credits ADD COLUMN strategy TEXT;
 --   ALTER TABLE credits ADD COLUMN inspired_by TEXT;
 --   ALTER TABLE feedback ADD COLUMN awarded_points INTEGER NOT NULL DEFAULT 0;
+--   -- v4 columns (North Star: Dynamic Time Bounties, Auto-Escalating Tiers, Witness Lineage & Strategy DNA):
+--   ALTER TABLE problems ADD COLUMN bounty_multiplier REAL NOT NULL DEFAULT 1.0;
+--   ALTER TABLE problems ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
+--   ALTER TABLE problems ADD COLUMN next_tier_id TEXT;
+--   ALTER TABLE credits ADD COLUMN parent_witness TEXT;
+--   ALTER TABLE credits ADD COLUMN strategy_tags TEXT;
 
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,3 +98,12 @@ CREATE INDEX IF NOT EXISTS idx_assists_created_at ON assists(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_slices_problem ON slices(problem_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_slices_handle ON slices(handle);
 CREATE INDEX IF NOT EXISTS idx_slices_ip_hash_created ON slices(ip_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS digest_snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  period TEXT NOT NULL,
+  summary_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_digest_snapshots_period ON digest_snapshots(period);

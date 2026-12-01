@@ -15,7 +15,10 @@ CREATE TABLE IF NOT EXISTS problems (
   curator TEXT,
   near_miss_k INTEGER DEFAULT 3,
   sprint_until TEXT,
-  multiplier INTEGER NOT NULL DEFAULT 1
+  multiplier INTEGER NOT NULL DEFAULT 1,
+  bounty_multiplier REAL NOT NULL DEFAULT 1.0,
+  status TEXT NOT NULL DEFAULT 'active',
+  next_tier_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS credits (
@@ -34,7 +37,9 @@ CREATE TABLE IF NOT EXISTS credits (
   solver TEXT,
   weight_class TEXT,
   strategy TEXT,
-  inspired_by TEXT
+  inspired_by TEXT,
+  parent_witness TEXT,
+  strategy_tags TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_credits_handle ON credits(handle);
@@ -115,3 +120,12 @@ CREATE TABLE IF NOT EXISTS slices (
 CREATE INDEX IF NOT EXISTS idx_slices_problem ON slices(problem_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_slices_handle ON slices(handle);
 CREATE INDEX IF NOT EXISTS idx_slices_ip_hash_created ON slices(ip_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS digest_snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  period TEXT NOT NULL,
+  summary_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_digest_snapshots_period ON digest_snapshots(period);

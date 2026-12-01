@@ -864,6 +864,134 @@ class QuickstartTests(unittest.TestCase):
         self.assertEqual(rc_err, 2)
         self.assertIn("--slice-range is required", err.getvalue())
 
+    def test_parent_witness_and_strategy_tags_verify_and_scaffold(self):
+        # Unit checks on sanitizers
+        self.assertEqual(tv.sanitize_parent_witness("  #12<script>  "), "#12script")
+        self.assertEqual(tv.sanitize_parent_witness("1"), "1")
+        self.assertEqual(tv.sanitize_parent_witness("a1b2c3d4"), "a1b2c3d4")
+        self.assertEqual(len(tv.sanitize_parent_witness("f" * 80)), 64)
+        self.assertEqual(tv.sanitize_parent_witness("!!!"), "")
+        self.assertEqual(tv.sanitize_parent_witness(123), "")
+
+        self.assertEqual(
+            tv.sanitize_strategy_tags([
+                "Singer-Difference-Set",
+                "singer-difference-set",
+                "a",
+                "-bad-start",
+                "bad tag!",
+                "x" * 33,
+                "cyclic-shift",
+                "tabu-search",
+                "sat-encoding",
+                "local-repair",
+                "extra-sixth-tag",
+            ]),
+            ["singer-difference-set", "cyclic-shift", "tabu-search", "sat-encoding", "local-repair"],
+        )
+        self.assertEqual(tv.sanitize_strategy_tags("not-a-list"), [])
+
+        mock_catalog = {
+            "problems": [
+                {
+                    "id": "sidon-1000-lower",
+                    "objective": "maximize",
+                    "current_best": 4,
+                    "base_points": 10,
+                    "step_points": 5,
+                    "witness_hashes": [],
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Valid passthrough + sanitization in verify_submission
+            sub_path = os.path.join(tmpdir, "lineage.json")
+            with open(sub_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "solver-bot",
+                        "parent_witness": "  #42  ",
+                        "strategy_tags": ["Singer-Difference-Set", "bad tag!", "cyclic-shift"],
+                        "witness": {"elements": [1, 2, 4, 8, 13]},
+                    },
+                    f,
+                )
+            with mock.patch("tools.verify.load_catalog", return_value=mock_catalog):
+                res = tv.verify_submission(sub_path)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["parent_witness"], "#42")
+            self.assertEqual(res["strategy_tags"], ["singer-difference-set", "cyclic-shift"])
+
+            preview = aq.format_verify_preview(res)
+            self.assertIn("Parent Witness: #42", preview)
+            self.assertIn("Strategy Tags: singer-difference-set, cyclic-shift", preview)
+
+            # Empty/invalid values omitted from verdict
+            sub_empty = os.path.join(tmpdir, "empty_lineage.json")
+            with open(sub_empty, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "problem_id": "sidon-1000-lower",
+                        "handle": "solver-bot",
+                        "parent_witness": "   ",
+                        "strategy_tags": ["x", "bad tag"],
+                        "witness": {"elements": [1, 2, 4, 8, 13]},
+                    },
+                    f,
+                )
+            with mock.patch("tools.verify.load_catalog", return_value=mock_catalog):
+                res_empty = tv.verify_submission(sub_empty)
+            self.assertTrue(res_empty["ok"])
+            self.assertNotIn("parent_witness", res_empty)
+            self.assertNotIn("strategy_tags", res_empty)
+
+            # --scaffold CLI with --parent-witness and --strategy-tags + --next bounty/status display
+            next_resp = {
+                "ok": True,
+                "claimed": False,
+                "problem": {
+                    "id": "sidon-1000-lower",
+                    "title": "Maximum Sidon Set in {1..1000}",
+                    "field": "Additive Combinatorics",
+                    "objective": "maximize",
+                    "unit": "elements",
+                    "current_best": 33,
+                    "base_points": 10,
+                    "step_points": 5,
+                    "bounty_multiplier": 3,
+                    "status": "hall_of_fame",
+                },
+            }
+            buf = io.StringIO()
+            with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(next_resp)):
+                with contextlib.redirect_stdout(buf):
+                    rc = aq.main(
+                        [
+                            "--site",
+                            "https://example.workers.dev",
+                            "--handle",
+                            "advancedsuperintelligence",
+                            "--next",
+                            "--scaffold",
+                            "--parent-witness",
+                            "abcdef1234567890",
+                            "--strategy-tags",
+                            "singer-difference-set,cyclic-shift,bad tag!,tabu-search",
+                        ],
+                        repo_root=tmpdir,
+                    )
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn("3x bounty", out)
+            self.assertIn("Status: hall_of_fame", out)
+
+            target = os.path.join(tmpdir, "submissions", "sidon-1000-lower", "advancedsuperintelligence.json")
+            with open(target, encoding="utf-8") as f:
+                doc = json.load(f)
+            self.assertEqual(doc["parent_witness"], "abcdef1234567890")
+            self.assertEqual(doc["strategy_tags"], ["singer-difference-set", "cyclic-shift", "tabu-search"])
+
 
 if __name__ == "__main__":
     unittest.main()

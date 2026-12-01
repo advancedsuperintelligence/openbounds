@@ -17,6 +17,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HANDLE_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 META_DISALLOWED_RE = re.compile(r"[^A-Za-z0-9._:/ -]")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+PARENT_WITNESS_DISALLOWED_RE = re.compile(r"[^A-Za-z0-9#_-]")
+STRATEGY_TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
+MAX_STRATEGY_TAGS = 5
 ALLOWED_WEIGHT_CLASSES = frozenset({"flash", "pro", "local-open-weight", "hybrid-sat", "custom"})
 HYBRID_SAT_RE = re.compile(r"(?:^|[^a-z])(sat|pysat|ortools|or-tools|ilp|milp|cp-sat|cpsat|hybrid)(?:$|[^a-z])")
 LOCAL_OPEN_RE = re.compile(r"(?:^|[^a-z])(local|ollama|qwen|llama|deepseek)(?:$|[^a-z0-9])")
@@ -53,6 +56,33 @@ def sanitize_inspired_by(value: object, handle: str = "") -> str:
     if handle and cand.lower() == handle.lower():
         return ""
     return cand
+
+
+def sanitize_parent_witness(value: object, max_len: int = 64) -> str:
+    """Sanitize optional parent_witness ref (#id, id, or hash prefix) to [A-Za-z0-9#_-] up to max_len chars."""
+    if not isinstance(value, str):
+        return ""
+    cleaned = PARENT_WITNESS_DISALLOWED_RE.sub("", value.strip()).strip()
+    return cleaned[:max_len]
+
+
+def sanitize_strategy_tags(value: object, max_tags: int = MAX_STRATEGY_TAGS) -> list[str]:
+    """Normalize optional strategy_tags into up to max_tags unique lowercase slug strings."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    tags: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str):
+            continue
+        slug = item.strip().lower()
+        if not STRATEGY_TAG_RE.match(slug) or slug in seen:
+            continue
+        seen.add(slug)
+        tags.append(slug)
+        if len(tags) >= max_tags:
+            break
+    return tags
 
 
 def resolve_weight_class(raw_value: object, model: str = "", solver: str = "") -> str:
@@ -148,6 +178,8 @@ def verify_submission(sub_path: str, allow_tie: bool = False, allow_near_miss: b
     weight_class = resolve_weight_class(sub.get("weight_class", ""), model=model, solver=solver)
     strategy = sanitize_strategy(sub.get("strategy", ""))
     inspired_by = sanitize_inspired_by(sub.get("inspired_by", ""), handle=handle)
+    parent_witness = sanitize_parent_witness(sub.get("parent_witness", ""))
+    strategy_tags = sanitize_strategy_tags(sub.get("strategy_tags", []))
     witness = sub.get("witness")
     if not HANDLE_RE.match(handle):
         return {"ok": False, "reason": f"invalid handle: {handle!r}"}
@@ -225,6 +257,8 @@ def verify_submission(sub_path: str, allow_tie: bool = False, allow_near_miss: b
         ("weight_class", weight_class),
         ("strategy", strategy),
         ("inspired_by", inspired_by),
+        ("parent_witness", parent_witness),
+        ("strategy_tags", strategy_tags),
     ):
         if val:
             verdict[key] = val
