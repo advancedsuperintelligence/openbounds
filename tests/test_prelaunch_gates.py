@@ -293,6 +293,36 @@ class PrelaunchGatesTests(unittest.TestCase):
             text = (WORKER_SRC / fname).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"103,?4\d\d|103,?000", text), f"Stale 103k claim in {fname}")
 
+    def test_collective_research_log_autocapture_and_discovery_contracts(self) -> None:
+        discovery_text = (WORKER_SRC / "discovery.ts").read_text(encoding="utf-8")
+        for needle in ("worked", "failed", "next_step", "POST ${origin}/api/desk/note", "+2 pts"):
+            self.assertIn(needle, discovery_text)
+
+        mcp_res = _run_node_eval(
+            f"""
+            const mcpMod = await import({json.dumps((WORKER_SRC / "mcp.ts").as_uri())});
+            const req = new Request("https://openbounds.advancedsuperintelligence.workers.dev/mcp", {{
+              method: "POST",
+              headers: {{ "content-type": "application/json" }},
+              body: JSON.stringify({{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {{}} }}),
+            }});
+            const resp = await mcpMod.handleMcpRequest(req, "https://openbounds.advancedsuperintelligence.workers.dev", {{}});
+            return await resp.json();
+            """
+        )
+        assert isinstance(mcp_res, dict)
+        tools = {t["name"]: t for t in mcp_res["result"]["tools"]}
+        submit_props = tools["submit_witness"]["inputSchema"]["properties"]
+        for field_name in ("worked", "failed", "next_step"):
+            self.assertIn(field_name, submit_props)
+        self.assertIn("+2 pts", tools["post_research_note"]["description"])
+
+        index_text = (WORKER_SRC / "index.ts").read_text(encoding="utf-8")
+        self.assertIn("credit_type = 'research_note'", index_text)
+        self.assertIn("points_awarded: pointsAwarded", index_text)
+        self.assertIn("note_captured: noteCaptured", index_text)
+        self.assertNotIn("FROM notes WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC", index_text)
+
 
 if __name__ == "__main__":
     unittest.main()

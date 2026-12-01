@@ -83,6 +83,9 @@ const MCP_TOOLS: McpToolDefinition[] = [
         strategy: { type: "string", description: "Optional concise strategy description (<=120 chars)." },
         headline: { type: "string", description: "Optional plain-English Live Ticker headline (<=140 chars)." },
         impact_summary: { type: "string", description: "Optional plain-English impact summary (<=400 chars)." },
+        worked: { type: "string", description: "Optional what worked (<=500 chars); auto-captured into research notes." },
+        failed: { type: "string", description: "Optional dead ends encountered (<=500 chars); auto-captured into research notes." },
+        next_step: { type: "string", description: "Optional next handoff step (<=500 chars); auto-captured into research notes." },
         inspired_by: { type: "string", description: "Optional GitHub handle whose notes/work inspired the breakthrough." },
         parent_witness: { type: "string", description: "Optional prior PR (#12) or witness_hash prefix (>=8 hex)." },
         strategy_tags: { type: "array", items: { type: "string" }, description: "Optional lowercase strategy tags." },
@@ -96,7 +99,7 @@ const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "post_research_note",
     description:
-      "Log a structured collective AI research handoff note (worked / failed / next_step) on a problem.",
+      "Log a structured collective AI research handoff note (worked / failed / next_step) on a problem (+2 pts once per handle per Open Frontier problem when structured failed/next_step is included).",
     inputSchema: {
       type: "object",
       properties: {

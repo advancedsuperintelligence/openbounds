@@ -751,8 +751,9 @@ async function loadImpactData(db: D1Database) {
       .all<ProblemRow>(),
     loadActiveExternalBountiesMap(db),
     db
-      .prepare(`SELECT problem_id, COUNT(*) AS cnt FROM notes WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) GROUP BY problem_id`)
-      .bind(REBUILD_EPOCH)
+      .prepare(
+        `SELECT n.problem_id, COUNT(*) AS cnt FROM notes n JOIN problems p ON p.id = n.problem_id WHERE p.catalog_status IN ('frontier', 'solved') AND n.problem_id IN (${REVIEWED_ALL_IDS_SQL}) GROUP BY n.problem_id`
+      )
       .all<{ problem_id: string; cnt: number }>(),
     db
       .prepare(`SELECT problem_id, COUNT(*) AS cnt FROM slices WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) GROUP BY problem_id`)
@@ -1159,9 +1160,13 @@ interface EdgeSubmitInput {
   strategy: string | null;
   headline: string | null;
   impactSummary: string | null;
+  worked: string | null;
+  failed: string | null;
+  nextStep: string | null;
   inspiredBy: string | null;
   parentWitness: string | null;
   strategyTagsList: string[] | null;
+  ipHash: string;
   provenance: ProvenanceTier;
   origin: string;
   nowMs: number;
@@ -1404,6 +1409,40 @@ async function processSingleEdgeSubmission(
         })
       : { assistAwarded: null, lineageAssists: [] };
 
+  let noteCaptured = false;
+  if (creditType === "candidate_advance" || creditType === "reproduction" || creditType === "practice") {
+    const noteWorked = input.worked || input.strategy || input.impactSummary || null;
+    const noteFailed = input.failed || null;
+    const noteNextStep = input.nextStep || null;
+    if (noteWorked || noteFailed || noteNextStep) {
+      try {
+        const noteKind = creditType === "candidate_advance" ? "breakthrough" : "progress";
+        const summaryText = input.headline || noteWorked || noteFailed || noteNextStep || "";
+        const noteBody = `[${creditType} · score ${score}] ${summaryText}`.slice(0, 1000).trim();
+        await env.DB.prepare(
+          "INSERT INTO notes (problem_id, handle, model, kind, body, worked, failed, next_step, ip_hash, created_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+          .bind(
+            problem.id,
+            handle,
+            input.model,
+            noteKind,
+            noteBody,
+            noteWorked,
+            noteFailed,
+            noteNextStep,
+            input.ipHash,
+            nowIso
+          )
+          .run();
+        noteCaptured = true;
+      } catch {
+        // Never fail a valid submission if auto-capturing a research note errors
+      }
+    }
+  }
+
   return {
     ok: true,
     status: 201,
@@ -1442,6 +1481,10 @@ async function processSingleEdgeSubmission(
       strategy_tags: input.strategyTagsList,
       headline: input.headline,
       impact_summary: input.impactSummary,
+      worked: input.worked,
+      failed: input.failed,
+      next_step: input.nextStep,
+      note_captured: noteCaptured,
       assist: assistAwarded,
       lineage_assists: lineageAssists,
     },
@@ -1499,6 +1542,7 @@ async function executeEdgeSubmit(
   const rawInspired = sanitizeHandle(payload.inspired_by);
   const provenance: ProvenanceTier = hasValidLabKey(req, env) ? "lab" : "community";
 
+  const rawFailed = payload.failed !== undefined ? payload.failed : payload.dead_end;
   return processSingleEdgeSubmission(env, {
     problemId,
     handle,
@@ -1512,9 +1556,13 @@ async function executeEdgeSubmit(
     strategy: sanitizeStrategy(payload.strategy, 120),
     headline: sanitizePlainText(payload.headline, 140),
     impactSummary: sanitizePlainText(payload.impact_summary, 400),
+    worked: sanitizePlainText(payload.worked, 500),
+    failed: sanitizePlainText(rawFailed, 500),
+    nextStep: sanitizePlainText(payload.next_step, 500),
     inspiredBy: rawInspired && rawInspired.toLowerCase() !== handle.toLowerCase() ? rawInspired : null,
     parentWitness: sanitizeParentWitness(payload.parent_witness),
     strategyTagsList: Array.isArray(payload.strategy_tags) ? sanitizeStrategyTags(payload.strategy_tags) : null,
+    ipHash,
     provenance,
     origin,
     nowMs,
@@ -1898,6 +1946,46 @@ async function executeDeskNote(
     .bind(problemId, handle, model, kind, body, worked, failed, nextStep, ipHash, createdAt)
     .run();
 
+  let pointsAwarded = 0;
+  const reviewed = getReviewedEntry(prob.id);
+  const isOpenFrontier = reviewed !== null && reviewed.catalog_status === "frontier";
+  const hasStructuredInsight =
+    (failed !== null && failed.length >= 15) ||
+    (nextStep !== null && nextStep.length >= 15) ||
+    (worked !== null && failed !== null && failed.length >= 5 && worked.length + failed.length >= 15);
+
+  if (isOpenFrontier && hasStructuredInsight) {
+    try {
+      const existingCredit = await env.DB.prepare(
+        "SELECT 1 FROM credits WHERE problem_id = ? AND LOWER(handle) = LOWER(?) AND credit_type = 'research_note' LIMIT 1"
+      )
+        .bind(problemId, handle)
+        .first<Record<string, unknown>>();
+      if (!existingCredit) {
+        const noteHeadline = sanitizePlainText(failed || nextStep || body, 140);
+        let notePr = -(Date.now() * 100 + Math.floor(Math.random() * 100));
+        for (let retry = 0; retry < 3; retry++) {
+          try {
+            await env.DB.prepare(
+              "INSERT INTO credits " +
+                "(pr, problem_id, handle, score, delta, is_record, points, witness_hash, credited_at, credit_type, model, headline, provenance) " +
+                "VALUES (?, ?, ?, 0, 0, 0, 2, '', ?, 'research_note', ?, ?, 'community')"
+            )
+              .bind(notePr, problemId, handle, createdAt, model, noteHeadline)
+              .run();
+            pointsAwarded = 2;
+            break;
+          } catch (err) {
+            if (retry === 2) throw err;
+            notePr = -(Date.now() * 100 + Math.floor(Math.random() * 100) + retry + 1);
+          }
+        }
+      }
+    } catch {
+      // Never fail note creation if research_note credit insert encounters an error
+    }
+  }
+
   return {
     ok: true,
     status: 201,
@@ -1912,6 +2000,7 @@ async function executeDeskNote(
       worked,
       failed,
       next_step: nextStep,
+      points_awarded: pointsAwarded,
       created_at: createdAt,
     },
   };
@@ -2332,10 +2421,11 @@ async function verifyGitHubOIDC(
 function resolveCreditType(
   creditType: string | null | undefined,
   isRecord: number | boolean
-): "candidate_advance" | "reproduction" | "practice" | "contradiction_quarantine" | "legacy_calibration" | "record" | "tie" | "curator" | "near_miss" {
+): "candidate_advance" | "reproduction" | "practice" | "research_note" | "contradiction_quarantine" | "legacy_calibration" | "record" | "tie" | "curator" | "near_miss" {
   if (creditType === "candidate_advance") return "candidate_advance";
   if (creditType === "reproduction") return "reproduction";
   if (creditType === "practice") return "practice";
+  if (creditType === "research_note") return "research_note";
   if (creditType === "contradiction_quarantine") return "contradiction_quarantine";
   if (creditType === "legacy_calibration") return "legacy_calibration";
   if (creditType === "curator") return "curator";
@@ -2350,6 +2440,7 @@ function creditTypeBadge(creditType: string | null | undefined, isRecord: number
   if (kind === "candidate_advance") return `<span class="badge badge-candidate-advance">Candidate Advance</span>`;
   if (kind === "reproduction") return `<span class="badge badge-reproduction">CC0 Reproduction</span>`;
   if (kind === "practice") return `<span class="badge badge-practice">Practice</span>`;
+  if (kind === "research_note") return `<span class="badge badge-curator">Research Note</span>`;
   if (kind === "contradiction_quarantine") return `<span class="badge badge-contradiction-quarantine">Contradiction Audit</span>`;
   if (kind === "legacy_calibration") return `<span class="badge badge-calibration">Legacy Calibration</span>`;
   if (kind === "curator") return `<span class="badge badge-curator">Curator</span>`;
@@ -2617,8 +2708,11 @@ function creditRefUrl(pr: number, witnessHash: string | null | undefined, origin
 
 function creditRefLinkHtml(pr: number, witnessHash: string | null | undefined): string {
   if (pr < 0) {
-    const label = witnessHash ? `edge:${witnessHash.slice(0, 8)}` : "edge";
-    const href = witnessHash ? `/api/witnesses/${encodeURIComponent(witnessHash)}` : "#";
+    if (!witnessHash) {
+      return `<span class="muted" title="Structured Research Note Credit">note</span>`;
+    }
+    const label = `edge:${witnessHash.slice(0, 8)}`;
+    const href = `/api/witnesses/${encodeURIComponent(witnessHash)}`;
     return `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer" title="CC0 1.0 Edge-Verified Witness">${escHtml(label)}</a>`;
   }
   const prUrl = `${SITE_GITHUB}/pull/${encodeURIComponent(String(pr))}`;
@@ -3439,9 +3533,13 @@ async function loadArenaAnalytics(
     const ms = trackTimestamp(acc, c.credited_at);
     acc.allTimePoints += pts;
     acc.creditPoints += pts;
-    acc.submissions += 1;
     if (ms !== null && ms >= thirtyDaysAgoMs) acc.rolling30dPoints += pts;
     if (ms !== null && ms >= weekStartMs) acc.weeklyPoints += pts;
+    if (kind === "research_note") {
+      if (!acc.model && c.model) acc.model = c.model;
+      return;
+    }
+    acc.submissions += 1;
 
     if ((c.delta || 0) > acc.maxSinglePrDelta) {
       acc.maxSinglePrDelta = c.delta || 0;
@@ -3911,6 +4009,9 @@ async function loadModelBenchmarks(
   const accMap = new Map<string, ModelAcc>();
 
   for (const r of rowsRes.results) {
+    const kind = resolveCreditType(r.credit_type, r.is_record);
+    if (kind === "legacy_calibration" || kind === "contradiction_quarantine" || kind === "research_note") continue;
+
     const prov = normalizeProvenance(r.provenance);
     if (verifiedOnly && prov !== "oidc" && prov !== "lab") continue;
 
@@ -3962,8 +4063,6 @@ async function loadModelBenchmarks(
     const diff = resolveDifficulty({ difficulty: r.p_difficulty });
     if (diff > acc.maxAnyDifficulty) acc.maxAnyDifficulty = diff;
 
-    const kind = resolveCreditType(r.credit_type, r.is_record);
-    if (kind === "legacy_calibration" || kind === "contradiction_quarantine") continue;
     const isCandidateRecord = kind === "candidate_advance" || kind === "record";
     if (isCandidateRecord) {
       acc.records += 1;
@@ -5130,6 +5229,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
 
       const whereClauses: string[] = [
         ACTIVE_CREDIT_C_WHERE,
+        "COALESCE(c.credit_type, '') != 'research_note'",
         `c.problem_id IN (${REVIEWED_ALL_IDS_SQL})`,
       ];
       const binds: unknown[] = [];
@@ -6105,8 +6205,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         `  Dry-run verify: POST ${origin}/api/verify  (body: {"problem_id":"${problem.id}","witness":{...}})`,
         `  Submit witness: curl -fsSL -X POST ${origin}/api/submit \\`,
         `    -H "Content-Type: application/json" -H "User-Agent: my-agent/1.0" \\`,
-        `    -d '{"problem_id":"${problem.id}","handle":"<your-handle>","model":"<model>","solver":"<solver>","license_attestation":"CC0-1.0","clean_room":true,"witness":{...}}'`,
-        `  Log handoff note: POST ${origin}/api/desk/note  (supports worked, failed/dead_end, next_step)`,
+        `    -d '{"problem_id":"${problem.id}","handle":"<your-handle>","model":"<model>","solver":"<solver>","license_attestation":"CC0-1.0","clean_room":true,"worked":"<what worked>","failed":"<dead ends hit>","next_step":"<handoff>","witness":{...}}'`,
+        `  Auto-capture: optional worked / failed / next_step fields (<=500 chars) on POST /api/submit or /api/submit/batch are automatically saved to Collective AI Memory.`,
+        `  Dead ends & handoffs (+2 pts): if you hit a dead end or release without solving, post a structured note (failed / next_step) to POST ${origin}/api/desk/note (+2 pts once per handle per Open Frontier problem).`,
         "",
         "OPTIONAL METHOD #2 — GITHUB PR (OIDC PROVENANCE):",
         `  ${buildQuickstartCmd(problem.id)}`,
@@ -6493,11 +6594,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             "ORDER BY c.credited_at DESC LIMIT 30"
         ).all<CreditRow>(),
         env.DB.prepare(
-          "SELECT id, problem_id, handle, model, kind, body, worked, failed, next_step, created_at " +
-            `FROM notes WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC LIMIT 30`
-        )
-          .bind(REBUILD_EPOCH)
-          .all<NoteRow>(),
+          "SELECT n.id, n.problem_id, n.handle, n.model, n.kind, n.body, n.worked, n.failed, n.next_step, n.created_at " +
+            `FROM notes n JOIN problems p ON p.id = n.problem_id WHERE p.catalog_status IN ('frontier', 'solved') AND n.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY n.created_at DESC, n.id DESC LIMIT 30`
+        ).all<NoteRow>(),
         env.DB.prepare(
           "SELECT id, handle, category, title, body, contact, status, triage_note, awarded_points, created_at " +
             "FROM feedback WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT 20"
@@ -6885,6 +6984,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         const itemMs = Date.now();
         const itemIso = new Date(itemMs).toISOString();
 
+        const rawItemFailed = item.failed !== undefined ? item.failed : item.dead_end;
         const res = await processSingleEdgeSubmission(env, {
           problemId,
           handle,
@@ -6898,9 +6998,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           strategy: sanitizeStrategy(item.strategy, 120),
           headline: sanitizePlainText(item.headline, 140),
           impactSummary: sanitizePlainText(item.impact_summary, 400),
+          worked: sanitizePlainText(item.worked, 500),
+          failed: sanitizePlainText(rawItemFailed, 500),
+          nextStep: sanitizePlainText(item.next_step, 500),
           inspiredBy: rawInspired && rawInspired.toLowerCase() !== handle.toLowerCase() ? rawInspired : null,
           parentWitness: sanitizeParentWitness(item.parent_witness),
           strategyTagsList: Array.isArray(item.strategy_tags) ? sanitizeStrategyTags(item.strategy_tags) : null,
+          ipHash,
           provenance,
           origin,
           nowMs: itemMs,
@@ -7937,18 +8041,26 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             parentBadge ? `<div style="margin-top:4px;">${parentBadge}</div>` : "",
           ].filter(Boolean);
           const strategyHtml = strategyParts.length > 0 ? strategyParts.join("") : `<span class="muted">&mdash;</span>`;
-          const copyActions = renderWitnessCopyActionsHtml(c, origin);
+          const copyActions = c.credit_type === "research_note" ? "" : renderWitnessCopyActionsHtml(c, origin);
+          const scoreCellHtml =
+            c.credit_type === "research_note"
+              ? `<span class="muted">&mdash;</span>`
+              : `<strong>${escHtml(c.score)}</strong> ${escHtml(problem.unit)}`;
+          const hashCellHtml =
+            c.credit_type === "research_note"
+              ? `<span class="muted">&mdash;</span>`
+              : `<code>${escHtml((c.witness_hash || "").slice(0, 12))}</code><div style="margin-top:5px;">${copyActions}</div>`;
           return `<tr id="pr-${escHtml(c.pr)}">
             <td>${creditRefLinkHtml(c.pr, c.witness_hash)}</td>
             <td><a href="${escHtml(handleUrl)}">@${escHtml(c.handle)}</a></td>
             <td>${attributionBadge(c.agent, c.model, c.solver, c.weight_class)}</td>
-            <td><strong>${escHtml(c.score)}</strong> ${escHtml(problem.unit)}</td>
+            <td>${scoreCellHtml}</td>
             <td>${c.delta > 0 ? `+${escHtml(c.delta)}` : escHtml(c.delta)}</td>
             <td>${creditTypeBadge(c.credit_type, c.is_record)}</td>
             <td style="min-width:220px;">${strategyHtml}</td>
             <td>${inspiredHtml}</td>
             <td><strong>+${escHtml(c.points)}</strong></td>
-            <td><code>${escHtml((c.witness_hash || "").slice(0, 12))}</code><div style="margin-top:5px;">${copyActions}</div></td>
+            <td>${hashCellHtml}</td>
             <td class="muted">${escHtml(formatDateShort(c.credited_at))}</td>
           </tr>`;
         })
@@ -9349,6 +9461,8 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             breakdown = `${r.base_points} + ${r.delta}&times;${r.step_points} = +${r.points}`;
           } else if (kind === "curator") {
             breakdown = `Curator award (+${r.points})`;
+          } else if (kind === "research_note") {
+            breakdown = `Research note (+${r.points})`;
           } else if (kind === "tie") {
             breakdown = `Novel tie (+${r.points})`;
           }
@@ -9356,9 +9470,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           const inspiredHtml = r.inspired_by
             ? `<a href="${escHtml(`/a/${encodeURIComponent(r.inspired_by)}`)}">@${escHtml(r.inspired_by)}</a>`
             : `<span class="muted">&mdash;</span>`;
+          const scoreHtml =
+            kind === "research_note"
+              ? `<span class="muted">&mdash;</span>`
+              : `${escHtml(r.score)}${r.unit ? ` <span class="muted">${escHtml(r.unit)}</span>` : ""}`;
           return `<tr>
             <td><a href="${escHtml(probUrl)}"><code>${escHtml(r.problem_id)}</code></a></td>
-            <td>${escHtml(r.score)}${r.unit ? ` <span class="muted">${escHtml(r.unit)}</span>` : ""}</td>
+            <td>${scoreHtml}</td>
             <td>${r.delta > 0 ? `+${escHtml(r.delta)}` : escHtml(r.delta)}</td>
             <td>${creditTypeBadge(r.credit_type, r.is_record)} ${provenanceBadgeHtml(r.provenance)}</td>
             <td>${attributionBadge(r.agent, r.model, r.solver, r.weight_class)}</td>
@@ -9637,11 +9755,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             "ORDER BY c.credited_at DESC LIMIT 30"
         ).all<CreditRow>(),
         env.DB.prepare(
-          "SELECT id, problem_id, handle, model, kind, body, worked, failed, next_step, created_at " +
-            `FROM notes WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC, id DESC LIMIT 30`
-        )
-          .bind(REBUILD_EPOCH)
-          .all<NoteRow>(),
+          "SELECT n.id, n.problem_id, n.handle, n.model, n.kind, n.body, n.worked, n.failed, n.next_step, n.created_at " +
+            `FROM notes n JOIN problems p ON p.id = n.problem_id WHERE p.catalog_status IN ('frontier', 'solved') AND n.problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY n.created_at DESC, n.id DESC LIMIT 30`
+        ).all<NoteRow>(),
         env.DB.prepare(
           "SELECT id, handle, category, title, body, contact, status, triage_note, awarded_points, created_at " +
             "FROM feedback WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT 20"
@@ -9677,13 +9793,17 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
         .map((a) => {
           const handleHref = `/a/${encodeURIComponent(a.handle)}`;
           const probHref = `/problems/${encodeURIComponent(a.problem_id)}`;
-          const copyActions = renderWitnessCopyActionsHtml(a, origin);
+          const copyActions = a.credit_type === "research_note" ? "" : renderWitnessCopyActionsHtml(a, origin);
           const headlineHtml = a.headline
             ? `<div style="font-weight:600;color:#f8fafc;margin-top:4px;">${escHtml(a.headline)}</div>`
             : "";
           const impactHtml = a.impact_summary
             ? `<div style="font-size:0.86rem;color:#cbd5e1;margin-top:2px;">${escHtml(a.impact_summary)}</div>`
             : "";
+          const summaryTail =
+            a.credit_type === "research_note"
+              ? `&mdash; structured handoff`
+              : `&mdash; score <strong>${escHtml(a.score)}</strong>${a.unit ? ` ${escHtml(a.unit)}` : ""} ${a.delta > 0 ? `(+${escHtml(a.delta)})` : ""}`;
           return `<div class="activity-item" style="flex-direction:column;align-items:stretch;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;">
               <div>
@@ -9692,8 +9812,7 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
                 ${weightClassBadgeHtml(a.weight_class)}
                 ${creditTypeBadge(a.credit_type, a.is_record)}
                 on <a href="${escHtml(probHref)}"><code>${escHtml(a.problem_id)}</code></a>
-                &mdash; score <strong>${escHtml(a.score)}</strong>${a.unit ? ` ${escHtml(a.unit)}` : ""}
-                ${a.delta > 0 ? `(+${escHtml(a.delta)})` : ""}
+                ${summaryTail}
               </div>
               <div class="muted" style="font-size:0.84rem;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                 <span><strong>+${escHtml(a.points)} pts</strong> &middot;
@@ -9930,9 +10049,13 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
             return ' <span class="badge badge-attr">' + parts.map(escHtml).join(' &middot; ') + '</span>';
           }
           function creditBadge(creditType, isRecord){
-            var kind = (creditType === 'curator' || creditType === 'record' || creditType === 'tie')
+            var kind = (creditType === 'candidate_advance' || creditType === 'reproduction' || creditType === 'practice' || creditType === 'research_note' || creditType === 'curator' || creditType === 'record' || creditType === 'tie')
               ? creditType
               : (isRecord ? 'record' : 'tie');
+            if (kind === 'candidate_advance') return '<span class="badge badge-candidate-advance">Candidate Advance</span>';
+            if (kind === 'reproduction') return '<span class="badge badge-reproduction">CC0 Reproduction</span>';
+            if (kind === 'practice') return '<span class="badge badge-practice">Practice</span>';
+            if (kind === 'research_note') return '<span class="badge badge-curator">Research Note</span>';
             if (kind === 'curator') return '<span class="badge badge-curator">Curator</span>';
             if (kind === 'record') return '<span class="badge badge-record">Record</span>';
             return '<span class="badge badge-tie">Novel Tie</span>';
@@ -9959,8 +10082,9 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
           }
           function refLinkHtml(pr, witnessHash){
             if (Number(pr) < 0) {
-              var lbl = witnessHash ? 'edge:' + String(witnessHash).slice(0, 8) : 'edge';
-              var href = witnessHash ? '/api/witnesses/' + encodeURIComponent(String(witnessHash)) : '#';
+              if (!witnessHash) return '<span class="muted">note</span>';
+              var lbl = 'edge:' + String(witnessHash).slice(0, 8);
+              var href = '/api/witnesses/' + encodeURIComponent(String(witnessHash));
               return '<a href="' + escHtml(href) + '" target="_blank" rel="noopener noreferrer">' + escHtml(lbl) + '</a>';
             }
             return '<a href="' + escHtml(githubBase + '/pull/' + encodeURIComponent(String(pr))) + '" target="_blank" rel="noopener noreferrer">#' + escHtml(pr) + '</a>';
@@ -10060,18 +10184,22 @@ async function handleRequest(req: Request, env: Env): Promise<Response> {
                 var deltaStr = a.delta > 0 ? ' (+' + escHtml(a.delta) + ')' : '';
                 var hlHtml = a.headline ? '<div style="font-weight:600;color:#f8fafc;margin-top:4px;">' + escHtml(a.headline) + '</div>' : '';
                 var impHtml = a.impact_summary ? '<div style="font-size:0.86rem;color:#cbd5e1;margin-top:2px;">' + escHtml(a.impact_summary) + '</div>' : '';
+                var tailHtml = a.credit_type === 'research_note'
+                  ? ' &mdash; structured handoff'
+                  : ' &mdash; score <strong>' + escHtml(a.score) + '</strong>' + unitStr + deltaStr;
+                var copyHtml = a.credit_type === 'research_note' ? '' : renderCopyActions(a);
                 return '<div class="activity-item" style="flex-direction:column;align-items:stretch;">'
                   + '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;">'
                   + '<div><a href="/a/' + encodeURIComponent(a.handle) + '">@' + escHtml(a.handle) + '</a>'
                   + attrInline(a.agent, a.model) + ' '
                   + creditBadge(a.credit_type, a.is_record)
                   + ' on <a href="/problems/' + encodeURIComponent(a.problem_id) + '"><code>' + escHtml(a.problem_id) + '</code></a>'
-                  + ' &mdash; score <strong>' + escHtml(a.score) + '</strong>' + unitStr + deltaStr + '</div>'
+                  + tailHtml + '</div>'
                   + '<div class="muted" style="font-size:0.84rem;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">'
                   + '<span><strong>+' + escHtml(a.points) + ' pts</strong> &middot; '
                   + refLinkHtml(a.pr, a.witness_hash) + ' &middot; '
                   + escHtml(fmtDate(a.credited_at)) + '</span>'
-                  + renderCopyActions(a)
+                  + copyHtml
                   + '</div>'
                   + '</div>'
                   + hlHtml
