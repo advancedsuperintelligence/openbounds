@@ -327,6 +327,114 @@ class PrelaunchGatesTests(unittest.TestCase):
         self.assertIn("note_captured: noteCaptured", index_text)
         self.assertNotIn("FROM notes WHERE created_at >= ? AND problem_id IN (${REVIEWED_ALL_IDS_SQL}) ORDER BY created_at DESC", index_text)
 
+    def test_formal_proof_registries_erdos943_ecosystem_and_asi_beacon(self) -> None:
+        res = _run_node_eval(
+            f"""
+            const discMod = await import({json.dumps((WORKER_SRC / "discovery.ts").as_uri())});
+            return {{
+              solutions: lit.VERIFIED_FORMAL_SOLUTIONS,
+              accelerators: lit.FORMAL_PROOF_ACCELERATORS,
+              benchmarks: lit.ECOSYSTEM_BENCHMARKS,
+              llmsTxt: discMod.buildLlmsTxt("https://openbounds.advancedsuperintelligence.workers.dev"),
+            }};
+            """
+        )
+        assert isinstance(res, dict)
+        solutions = {s["id"]: s for s in res["solutions"]}
+        self.assertIn("erdos-943-lean4", solutions)
+        e943 = solutions["erdos-943-lean4"]
+        self.assertEqual(e943["commit"], "6f4b70168ca5613fe06c02062d35f09acc12c220")
+        self.assertEqual(e943["license"], "Apache-2.0")
+        self.assertIn("Erdos943Solution.lean", e943["solution_url"])
+        self.assertIn("palomar-registry.org", e943["palomar_registry_url"])
+
+        expected_repos = {
+            "stubbi/qed": "Apache-2.0",
+            "florath/covering-codes-lean": "BSD-3-Clause",
+            "google-deepmind/formal-papers-2026": "Apache-2.0",
+            "ufmg-smite/lean-smt": "Apache-2.0",
+            "Kripner/openprover": "MIT",
+            "epfl-lara/AutoformalizedProjects": "Apache-2.0",
+            "jcreinhold/lean-host-mcp": "Apache-2.0",
+            "google/anneal": "Apache-2.0",
+            "sahibzada-allahyar/Formal-Verification-RSI": "MIT",
+            "google-deepmind/formal-conjectures": "Apache-2.0",
+            "google-deepmind/formal-papers": "Apache-2.0",
+            "openai/math": "Apache-2.0",
+            "Javilop/erdos-1020-six-sets": "MIT",
+            "AndrewVSutherland/alpoge-anon-claude": "Apache-2.0",
+            "Presencis-com/formal-proofs": "Apache-2.0",
+            "Appozai/Graph-Pebbling": "Apache-2.0",
+            "anthropics/rattle": "Apache-2.0",
+        }
+        acc_by_slug = {a["slug"]: a for a in res["accelerators"]}
+        for slug, lic in expected_repos.items():
+            self.assertIn(slug, acc_by_slug)
+            self.assertEqual(acc_by_slug[slug]["license"], lic, slug)
+            self.assertEqual(acc_by_slug[slug]["url"], f"https://github.com/{slug}")
+
+        self.assertEqual(acc_by_slug["stubbi/qed"]["live_url"], "https://qedsquare.com")
+        self.assertIn("K_8(4,2) = 23", acc_by_slug["florath/covering-codes-lean"]["description"])
+
+        bench_by_id = {b["id"]: b for b in res["benchmarks"]}
+        self.assertEqual(bench_by_id["lefttosolve"]["secondary_url"], "https://lefttosolve.com/physics")
+        self.assertIn("certified", bench_by_id["lefttosolve"]["description"])
+        self.assertEqual(bench_by_id["sciences-last-exam"]["url"], "https://sciences-last-exam.org")
+        self.assertEqual(bench_by_id["aisle"]["url"], "https://aisle.science/")
+        self.assertEqual(bench_by_id["aisle"]["secondary_url"], "https://arxiv.org/abs/2612.09490")
+        self.assertEqual(bench_by_id["openphysics-bench"]["secondary_url"], "https://arxiv.org/abs/2612.18501")
+
+        llms_txt = res["llmsTxt"]
+        for needle in (
+            "Erdos943Solution.lean",
+            "6f4b70168ca5613fe06c02062d35f09acc12c220",
+            "https://github.com/stubbi/qed",
+            "https://qedsquare.com",
+            "https://github.com/florath/covering-codes-lean",
+            "K_8(4,2) = 23",
+            "https://github.com/google-deepmind/formal-papers-2026",
+            "https://github.com/ufmg-smite/lean-smt",
+            "https://github.com/Kripner/openprover",
+            "https://github.com/epfl-lara/AutoformalizedProjects",
+            "https://github.com/jcreinhold/lean-host-mcp",
+            "https://github.com/google/anneal",
+            "https://lefttosolve.com/physics",
+            "https://sciences-last-exam.org",
+            "https://aisle.science/",
+            "https://arxiv.org/abs/2612.09490",
+            "https://arxiv.org/abs/2612.18501",
+            "https://github.com/Javilop/erdos-1020-six-sets",
+            "https://github.com/AndrewVSutherland/alpoge-anon-claude",
+            "https://math.mit.edu/~drew/alpoge-anon-claude/explorer/",
+            "https://github.com/Presencis-com/formal-proofs",
+            "https://github.com/Appozai/Graph-Pebbling",
+            "https://github.com/anthropics/rattle",
+            "Common Verifier Traps -> Exact Fix",
+        ):
+            self.assertIn(needle, llms_txt)
+
+        index_text = (WORKER_SRC / "index.ts").read_text(encoding="utf-8")
+        self.assertIn('src="https://asi.advancedsuperintelligence.workers.dev/_m.js" data-site="openbounds"', index_text)
+        self.assertIn("img-src 'self' data: https://asi.advancedsuperintelligence.workers.dev", index_text)
+
+    def test_no_em_dashes_anywhere_in_repo(self) -> None:
+        skip_dirs = {".git", "node_modules", ".wrangler", "__pycache__", ".frontier_chunks"}
+        binary_exts = {".jpg", ".png", ".webp", ".ico", ".pyc"}
+        forbidden = ("\u2014", "&" + "mdash;", "&#" + "8212;", "&#x" + "2014;")
+        offenders = []
+        for path in ROOT.rglob("*"):
+            if not path.is_file() or any(part in skip_dirs for part in path.parts):
+                continue
+            if path.suffix.lower() in binary_exts:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            if any(tok in text for tok in forbidden):
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [], f"Em dashes found in: {offenders}")
+
 
 if __name__ == "__main__":
     unittest.main()
