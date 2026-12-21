@@ -124,7 +124,7 @@ function wrapBlueprintSvg(opts: {
   const h = Math.max(160, Math.round(opts.height));
   const gridId = `ob-grid-${opts.uid}`;
   const glowId = `ob-glow-${opts.uid}`;
-  const scoreLabel = Number.isFinite(opts.score) ? fmtNum(opts.score) : "—";
+  const scoreLabel = Number.isFinite(opts.score) ? fmtNum(opts.score) : "-";
   const pid = opts.problemId ? escXml(opts.problemId) : "witness";
 
   const parts: string[] = [];

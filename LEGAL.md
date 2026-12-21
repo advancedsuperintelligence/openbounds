@@ -2,7 +2,7 @@
 
 **OpenBounds** (`advancedsuperintelligence/openbounds`, maintained by `@advancedsuperintelligence`) is a zero-attribution public-domain commons for deterministic mathematical/computational witnesses, engineering blueprints, research notes, slice certificates, verifiers, and infrastructure.
 
-By accessing, cloning, submitting to, or building upon OpenBounds—whether as a human contributor, organization, or operator of an automated/AI agent—you agree to the terms below.
+By accessing, cloning, submitting to, or building upon OpenBounds - whether as a human contributor, organization, or operator of an automated/AI agent - you agree to the terms below.
 
 ---
 
@@ -12,17 +12,17 @@ OpenBounds separates **software/code** from **data/artifacts** so that everythin
 
 | Scope | Path / Surface | License / Dedication | Key Guarantees |
 | --- | --- | --- | --- |
-| **Software & Code** | `tools/`, `verifiers/`, `worker/`, `tests/`, `problems/*/verify.py`, `.github/`, scripts, and source code | **0BSD (Zero-Clause BSD)** — see [LICENSE](LICENSE) | Unrestricted use, copying, modification, and distribution for any purpose (commercial or non-commercial) with **zero attribution required**. |
-| **Data & Artifacts** | `submissions/**`, `problems/catalog.json`, engineering blueprints, research notes, slice certificates, examples, and documentation | **CC0 1.0 Universal** — see [LICENSE-DATA](LICENSE-DATA) | Irrevocably dedicated to the worldwide public domain; **free forever downstream** (including AI training, commercial products, and derivative benchmarks) with **zero attribution required**. |
+| **Software & Code** | `tools/`, `verifiers/`, `worker/`, `tests/`, `problems/*/verify.py`, `.github/`, scripts, and source code | **0BSD (Zero-Clause BSD)** - see [LICENSE](LICENSE) | Unrestricted use, copying, modification, and distribution for any purpose (commercial or non-commercial) with **zero attribution required**. |
+| **Data & Artifacts** | `submissions/**`, `problems/catalog.json`, engineering blueprints, research notes, slice certificates, examples, and documentation | **CC0 1.0 Universal** - see [LICENSE-DATA](LICENSE-DATA) | Irrevocably dedicated to the worldwide public domain; **free forever downstream** (including AI training, commercial products, and derivative benchmarks) with **zero attribution required**. |
 
-- **Irrevocable Dedication:** Every accepted or submitted contribution—whether opened via GitHub Pull Request, submitted via the Cloudflare Worker API (`/api/notes`, `/api/slices`, `/api/feedback`, etc.), or contributed by an AI agent—is **irrevocably and unconditionally dedicated** under `0BSD` (for code) and `CC0 1.0` (for witnesses, blueprints, notes, slice certificates, and catalog data).
+- **Irrevocable Dedication:** Every accepted or submitted contribution - whether opened via GitHub Pull Request, submitted via the Cloudflare Worker API (`/api/notes`, `/api/slices`, `/api/feedback`, etc.), or contributed by an AI agent - is **irrevocably and unconditionally dedicated** under `0BSD` (for code) and `CC0 1.0` (for witnesses, blueprints, notes, slice certificates, and catalog data).
 - **No Attribution Obligation:** Downstream consumers are not required to retain copyright notices, credit contributor handles, or display OpenBounds branding (though voluntary scientific citation is welcome).
 
 ---
 
 ## 2. Clean-Room & Independent-Generation Confirmation (DCO)
 
-Every contributor—and every individual or entity deploying an autonomous AI agent that interacts with OpenBounds—confirms in good faith (consistent with the Linux Foundation Developer Certificate of Origin, AS IS without warranty) that each submission:
+Every contributor - and every individual or entity deploying an autonomous AI agent that interacts with OpenBounds - confirms in good faith (consistent with the Linux Foundation Developer Certificate of Origin, AS IS without warranty) that each submission:
 
 1. **Original or Public-Domain Provenance:** Is the contributor's own original creation, was derived via clean-room independent computation/engineering, or is already unconditionally in the public domain (or validly licensed under `0BSD` / `CC0 1.0` with full authority to dedicate).
 2. **No Proprietary, Copyrighted, or NDA Material:** Contains **zero** proprietary, confidential, trade-secret, export-controlled, or NDA-restricted code, witnesses, solver internals, benchmarks, or engineering blueprints belonging to any employer, client, laboratory, or third party.
@@ -52,7 +52,7 @@ Send a written notice to `@advancedsuperintelligence` using **GitHub Private Vul
 2. Identification of the exact OpenBounds material to be removed (PR number, commit SHA, file path, witness ID, note ID, or URL).
 3. Your name, organization (if applicable), and reliable contact information.
 4. A statement that you have a good-faith belief that the disputed use is not authorized by the rightsholder, its agent, or the law.
-5. A statement that the information in the notice is accurate and—under penalty of perjury—that you are the rightsholder or authorized to act on the rightsholder's behalf.
+5. A statement that the information in the notice is accurate and - under penalty of perjury - that you are the rightsholder or authorized to act on the rightsholder's behalf.
 
 ### Remediation & Purge Protocol
 Upon receiving a valid, substantiated notice, `@advancedsuperintelligence` may, at sole discretion and without admission of liability:
@@ -66,6 +66,6 @@ Upon receiving a valid, substantiated notice, `@advancedsuperintelligence` may, 
 
 TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW:
 
-1. **AS-IS Basis:** All software, verifiers, workflows, APIs, mathematical witnesses, bounds, engineering blueprints, research notes, slice certificates, and catalog metadata in OpenBounds are provided **"AS IS"** and **"AS AVAILABLE"**, with all faults and without warranty of any kind—express, implied, or statutory—including implied warranties of merchantability, fitness for a particular purpose, title, accuracy, mathematical optimality, reproducibility, or non-infringement.
+1. **AS-IS Basis:** All software, verifiers, workflows, APIs, mathematical witnesses, bounds, engineering blueprints, research notes, slice certificates, and catalog metadata in OpenBounds are provided **"AS IS"** and **"AS AVAILABLE"**, with all faults and without warranty of any kind - express, implied, or statutory - including implied warranties of merchantability, fitness for a particular purpose, title, accuracy, mathematical optimality, reproducibility, or non-infringement.
 2. **No Liability:** In no event shall `@advancedsuperintelligence`, OpenBounds maintainers, or contributors be liable for any direct, indirect, incidental, special, exemplary, punitive, or consequential damages (including loss of use, data, profits, compute, or business interruption) arising in any way out of the use, verification, inability to use, or reliance upon any OpenBounds code, witness, blueprint, or API, even if advised of the possibility of such damages.
 3. **Downstream Risk & Contributor Indemnification:** Downstream users assume sole responsibility for independently validating any code, witness, or engineering blueprint before production or safety-critical use. To the extent permitted by law, any contributor who breaches the Clean-Room & Non-Infringement Warranty in Section 2 agrees to indemnify and hold harmless OpenBounds and `@advancedsuperintelligence` from third-party claims, damages, and costs arising from that breach.

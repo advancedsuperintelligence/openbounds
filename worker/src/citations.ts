@@ -98,8 +98,8 @@ export function buildProblemCitation(
   ].filter(Boolean);
 
   const bibTitle = hasWitness
-    ? `${problem.title} — OpenBounds Verified Witness (${witness!.score} ${problem.unit}, ${statusText})`
-    : `${problem.title} — OpenBounds Curated Benchmark (${reviewed?.published_best ?? problem.current_best} ${problem.unit})`;
+    ? `${problem.title} - OpenBounds Verified Witness (${witness!.score} ${problem.unit}, ${statusText})`
+    : `${problem.title} - OpenBounds Curated Benchmark (${reviewed?.published_best ?? problem.current_best} ${problem.unit})`;
 
   const bibtex = [
     `@misc{${key},`,

@@ -366,6 +366,30 @@ class PrelaunchGatesTests(unittest.TestCase):
             "Presencis-com/formal-proofs": "Apache-2.0",
             "Appozai/Graph-Pebbling": "Apache-2.0",
             "anthropics/rattle": "Apache-2.0",
+            "lsernau/abc-lean": "Apache-2.0",
+            "dlubarov/lean-matrix-multiplication": "Apache-2.0",
+            "Arnav123-s/noisy-boolean-circuit-bounds": "Apache-2.0",
+            "shaivsaga/formal-math-shelf": "Apache-2.0",
+            "truth-mines/moser-worm-direct-cover": "MIT",
+            "lanyonai/MaxwellEquations": "MIT",
+            "1337isnot1337/bsd-further": "Apache-2.0",
+            "RattleSQL/RattleSQL": "MIT",
+            "LckyLke/wilf-six": "Apache-2.0",
+            "josephbebel/lean-pcp-ug": "Apache-2.0",
+            "gaato/math": "Apache-2.0",
+            "feixukeji/restricted-burnside-4-5": "Apache-2.0",
+            "b-mehta/OpenAIproofs": "Apache-2.0",
+            "pae-labs/Refuto": "MIT",
+            "evale-notes/sl4-square-css-codes": "MIT",
+            "evale-notes/transversal-ccz-rigidity": "MIT",
+            "AlexxRussell/erdos-436-parts-ii-palomar": "Apache-2.0",
+            "tunaovul/erdos857-sunflower-m8": "Apache-2.0",
+            "Sinity/odd-upper-counts": "Apache-2.0",
+            "UnknownHacker1/unbeatable": "Apache-2.0",
+            "krukah/nlhe": "Apache-2.0",
+            "vepharix/MathGalaxy": "Apache-2.0",
+            "notrabbits/rattle-couplet": "Apache-2.0",
+            "maxjski/rattle-utf8": "Apache-2.0",
         }
         acc_by_slug = {a["slug"]: a for a in res["accelerators"]}
         for slug, lic in expected_repos.items():
@@ -383,6 +407,36 @@ class PrelaunchGatesTests(unittest.TestCase):
         self.assertEqual(bench_by_id["aisle"]["url"], "https://aisle.science/")
         self.assertEqual(bench_by_id["aisle"]["secondary_url"], "https://arxiv.org/abs/2612.09490")
         self.assertEqual(bench_by_id["openphysics-bench"]["secondary_url"], "https://arxiv.org/abs/2612.18501")
+        self.assertEqual(bench_by_id["openbind"]["url"], "https://openbind.uk/")
+        self.assertEqual(
+            bench_by_id["openbind"]["secondary_url"],
+            "https://huggingface.co/spaces/openadmet/openbind-blind-challenge-1",
+        )
+        self.assertEqual(
+            acc_by_slug["truth-mines/moser-worm-direct-cover"]["live_url"],
+            "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-12-000007",
+        )
+        self.assertEqual(acc_by_slug["RattleSQL/RattleSQL"]["live_url"], "https://rattlesql.dev")
+        self.assertEqual(
+            acc_by_slug["gaato/math"]["live_url"],
+            "https://palomar-registry.org/?repo=gaato/math",
+        )
+        self.assertEqual(
+            acc_by_slug["pae-labs/Refuto"]["live_url"],
+            "https://arxiv.org/abs/2612.29792",
+        )
+        self.assertEqual(
+            acc_by_slug["Sinity/odd-upper-counts"]["live_url"],
+            "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-21-000034&version=1",
+        )
+        self.assertEqual(
+            acc_by_slug["UnknownHacker1/unbeatable"]["live_url"],
+            "https://unknownhacker1.github.io/unbeatable/",
+        )
+        self.assertEqual(
+            acc_by_slug["vepharix/MathGalaxy"]["live_url"],
+            "https://vepharix.github.io/MathGalaxy/",
+        )
 
         llms_txt = res["llmsTxt"]
         for needle in (
@@ -409,6 +463,39 @@ class PrelaunchGatesTests(unittest.TestCase):
             "https://github.com/Presencis-com/formal-proofs",
             "https://github.com/Appozai/Graph-Pebbling",
             "https://github.com/anthropics/rattle",
+            "https://github.com/lsernau/abc-lean",
+            "https://github.com/dlubarov/lean-matrix-multiplication",
+            "https://github.com/Arnav123-s/noisy-boolean-circuit-bounds",
+            "https://github.com/shaivsaga/formal-math-shelf",
+            "https://github.com/truth-mines/moser-worm-direct-cover",
+            "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-12-000007",
+            "https://github.com/lanyonai/MaxwellEquations",
+            "https://github.com/1337isnot1337/bsd-further",
+            "https://github.com/RattleSQL/RattleSQL",
+            "https://rattlesql.dev",
+            "https://github.com/LckyLke/wilf-six",
+            "https://github.com/josephbebel/lean-pcp-ug",
+            "https://github.com/gaato/math",
+            "https://palomar-registry.org/?repo=gaato/math",
+            "https://github.com/feixukeji/restricted-burnside-4-5",
+            "https://github.com/b-mehta/OpenAIproofs",
+            "https://github.com/pae-labs/Refuto",
+            "https://arxiv.org/abs/2612.29792",
+            "https://github.com/evale-notes/sl4-square-css-codes",
+            "https://github.com/evale-notes/transversal-ccz-rigidity",
+            "https://github.com/AlexxRussell/erdos-436-parts-ii-palomar",
+            "https://github.com/tunaovul/erdos857-sunflower-m8",
+            "https://github.com/Sinity/odd-upper-counts",
+            "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-21-000034&version=1",
+            "https://github.com/UnknownHacker1/unbeatable",
+            "https://unknownhacker1.github.io/unbeatable/",
+            "https://github.com/krukah/nlhe",
+            "https://github.com/vepharix/MathGalaxy",
+            "https://vepharix.github.io/MathGalaxy/",
+            "https://github.com/notrabbits/rattle-couplet",
+            "https://github.com/maxjski/rattle-utf8",
+            "https://openbind.uk/",
+            "https://huggingface.co/spaces/openadmet/openbind-blind-challenge-1",
             "Common Verifier Traps -> Exact Fix",
         ):
             self.assertIn(needle, llms_txt)

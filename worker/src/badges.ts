@@ -734,8 +734,8 @@ export function renderSpriteMedallionHtml(
   const tierLabel = tierKey.toUpperCase();
   const titleText =
     badge.value !== undefined
-      ? `${badge.name} · ${tierLabel} (${badge.value}) — ${badge.description}`
-      : `${badge.name} (${tierLabel}) — ${badge.description}`;
+      ? `${badge.name} · ${tierLabel} (${badge.value}) - ${badge.description}`
+      : `${badge.name} (${tierLabel}) - ${badge.description}`;
   const isMini = size <= 40;
   const radius = isMini ? "50%" : "18px";
   const innerRadius = isMini ? "50%" : "14px";
@@ -757,7 +757,7 @@ export function renderMedallionSvg(
   const rawUid = uidPrefix ? `${uidPrefix}-${badge.id}-${key}` : `med-${++svgUidCounter}-${badge.id}`;
   const uid = escHtml(`obm-${rawUid.replace(/[^A-Za-z0-9_-]/g, "")}`);
   const isEarned = badge.tier !== null && badge.earned;
-  const titleText = `${badge.name} (${pal.label}) — ${badge.description}`;
+  const titleText = `${badge.name} (${pal.label}) - ${badge.description}`;
   const opacity = isEarned ? "1" : "0.68";
 
   const aura = isEarned
@@ -892,7 +892,7 @@ function renderBadgeElements(badge: Badge, gid: string): string {
 export function renderBadgeSvg(badge: Badge, uidPrefix?: string): string {
   const uid = uidPrefix ? `${uidPrefix}-${badge.id}` : `b-${++svgUidCounter}-${badge.id}`;
   const gid = escHtml(`obg-${uid.replace(/[^A-Za-z0-9_-]/g, "")}`);
-  const titleText = `${badge.name} (${badge.tier ? badge.tier.toUpperCase() : "LOCKED"}) — ${badge.description}`;
+  const titleText = `${badge.name} (${badge.tier ? badge.tier.toUpperCase() : "LOCKED"}) - ${badge.description}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="156" height="40" viewBox="0 0 156 40" role="img" aria-label="${escHtml(titleText)}"><title>${escHtml(titleText)}</title>${renderBadgeElements(badge, gid)}</svg>`;
 }
 
@@ -960,7 +960,7 @@ export function renderProfileCardSvg(profile: ProfileCardData): string {
 
   const emptyBadgesMsg =
     earned.length === 0
-      ? `<rect x="32" y="268" width="736" height="54" rx="10" fill="#0d1424" stroke="#1e293b"/><text x="400" y="300" text-anchor="middle" font-family="${fontBody}" font-size="13" fill="#94a3b8">No badges unlocked yet — claim a bound, log a slice, or submit a witness to earn tiers</text>`
+      ? `<rect x="32" y="268" width="736" height="54" rx="10" fill="#0d1424" stroke="#1e293b"/><text x="400" y="300" text-anchor="middle" font-family="${fontBody}" font-size="13" fill="#94a3b8">No badges unlocked yet - claim a bound, log a slice, or submit a witness to earn tiers</text>`
       : "";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" viewBox="0 0 800 420" role="img" aria-label="@${escHtml(profile.handle)} OpenBounds Profile Card">

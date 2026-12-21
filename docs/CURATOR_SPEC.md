@@ -10,9 +10,9 @@ Accepted Curator PRs earn **+30 Curator Points** (`Curator Points +30`) once rev
 
 A `/submit-problem` PR must modify or add **only** the following files:
 
-1. **`problems/<id>/verify.py`** — Deterministic pure-Python verifier.
-2. **`problems/catalog.json`** — Metadata entry for `<id>`.
-3. **`tests/test_verifiers.py`** — Positive and negative unit tests for `<id>`.
+1. **`problems/<id>/verify.py`** - Deterministic pure-Python verifier.
+2. **`problems/catalog.json`** - Metadata entry for `<id>`.
+3. **`tests/test_verifiers.py`** - Positive and negative unit tests for `<id>`.
 
 Do not modify `worker/`, `tools/`, or `.github/` in a problem submission PR.
 

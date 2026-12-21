@@ -1478,6 +1478,229 @@ export const FORMAL_PROOF_ACCELERATORS: readonly FormalProofAccelerator[] = [
     description:
       "Anthropic research preview (Dec 17, 2026, commit 3237c1496bb7, Apache-2.0; not maintained, not accepting contributions, not security audited). Bundles three artifacts: (1) Rattle, a self-hosted Rust-like systems language with a verified MIR-to-x86-64 Linux O3 backend (no glibc) and verified demos (1-line-theorem exprc compiler, inline-AVX-512 zlib at ~1.5x libdeflate in preliminary benchmark, multi-threaded SIMD ray tracer); (2) AnTT (https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/README.md), a Rust predicative Cartesian cubical proof assistant with declaration-cached parallel checking (preliminary: 230,000+ translated Lean Mathlib theorems cold-checked in ~6 min on 16 cores; 1.4 GB AnTT proof-term check of Levent Alpoge's Claude-assisted Lean GRH proof, not yet peer-reviewed); and (3) x86-model (https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/x86-model/README.md), an executable 4-core x86-64 (AVX-512, x86-TSO) and Linux user-space model in both Lean and AnTT that boots 4-CPU Linux to shell and runs GCC, OpenJDK, Python, nginx, Doom, and Lean. Mandatory caveats (https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md): documented soundness holes in Rattle and AnTT; surface Rattle-to-MIR frontend lacks formal semantics (trusted, can miscompile); rattle binary statically links unverified Rust AnTT and musl (4-6 hr, 32 GiB RAM source bootstrap); proofs end at x86-model (hardware/Linux correspondence is fuzz/red-team tested in Lean, not proved, assuming no CPU/kernel bugs, no /proc self-writes, and no stack/heap exhaustion); 10x faster debug builds than Rust and sub-100ms incremental builds are README design goals, not achieved benchmarks.",
   },
+  {
+    slug: "lsernau/abc-lean",
+    url: "https://github.com/lsernau/abc-lean",
+    license: "Apache-2.0",
+    tag: "abc + RH (Lean)",
+    kicker: "Readable Mathlib Lean 4 Rewriting of Alpoge et al. Proofs",
+    description:
+      "Shorter, readable Lean v4.36.0 + Mathlib rewriting by Luke Sernau with Claude (Dec 18, 2026, commit 6b1a33c1a329, 2,515 Lean files; research artifact, not maintained) of the Alpoge et al. proofs of abc, Riemann, Vojta, and Artin in one Mathlib tree using standard axioms only (propext, Classical.choice, Quot.sound; zero sorry/axiom/native_decide outside Palomar statement-only Challenge.lean; no public GitHub Actions CI run; statement semantics and external peer review under community audit).",
+  },
+  {
+    slug: "dlubarov/lean-matrix-multiplication",
+    url: "https://github.com/dlubarov/lean-matrix-multiplication",
+    license: "Apache-2.0",
+    tag: "MatMul Bounds",
+    kicker: "Optimal Commutative m x 2 by 2 x n Matrix Multiplication in Lean 4",
+    description:
+      "Lean v4.37.0 + Mathlib v4.37.0 formalization (Dec 18, 2026, commit b60d3df336a9, 14 Lean files; AI-assisted) proving that multiplying an m x 2 by 2 x n matrix takes exactly mn + m + n - 1 products of linear forms over any nonzero commutative ring with identity (e.g. 14 for 3x2x3, 18 for 3x2x4), plus general inner-dimension lower bounds. Zero sorry/axiom/native_decide; public GitHub Actions CI run #50385153287 passed lake build, Audit.lean, and leanchecker -v Minors.",
+  },
+  {
+    slug: "Arnav123-s/noisy-boolean-circuit-bounds",
+    url: "https://github.com/Arnav123-s/noisy-boolean-circuit-bounds",
+    license: "Apache-2.0",
+    tag: "Circuit Bounds",
+    kicker: "Strict Noisy Boolean Circuit Upper Bounds in Lean 4",
+    description:
+      "Lean v4.19.0 formalization (Dec 19, 2026, commit f8810b10218a, 327 Lean files) proving strict upper bounds improving the Evans-Schulman noise threshold for noisy Boolean circuits at every fan-in k >= 2 (e.g. delta_3 = 0.205305 vs Evans-Schulman ~0.211325) plus thresholds for designed fault laws with limited independence. Zero sorry/axiom/native_decide; no public GitHub Actions CI run; external peer review pending.",
+  },
+  {
+    slug: "shaivsaga/formal-math-shelf",
+    url: "https://github.com/shaivsaga/formal-math-shelf",
+    license: "Apache-2.0",
+    tag: "pp.all Ledger",
+    kicker: "Standalone Lean 4.34.1 Formalizations & pp.all Receipt Ledger",
+    description:
+      "Standalone Lean v4.34.1 (Mathlib d13f23b723b8) formalizations and SHA-256 pp.all receipt ledger (Dec 19, 2026, commit 60781f43a1a3, 20 Lean files, Zenodo DOI 10.5281/zenodo.25416057) covering Erdos #256 distinct-exponent bound log f*(n) = O(sqrt(n log n)), Chung's central binomial GCD partial bound, and Written on the Wall II graph counterexamples (WOWII 422a, 58, 181, 327, 103). Zero sorry/axiom/native_decide; standard axioms only; author-reported single-kernel verification (no public CI run), unrefereed, Palomar registration pending.",
+  },
+  {
+    slug: "truth-mines/moser-worm-direct-cover",
+    url: "https://github.com/truth-mines/moser-worm-direct-cover",
+    live_url: "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-12-000007",
+    license: "MIT",
+    tag: "PALOMAR-000007",
+    kicker: "Moser's Worm Problem SE(2) Universal Cover (Area < 0.25780535)",
+    description:
+      "Lean v4.35.0 + Mathlib formalization (commit 8c9f6fe9a80e, 18 Lean files, MIT) proving a convex mirror-symmetric kite SE(2) universal cover for Moser's worm problem with exact area 6586486847528767067 / 25548294529600000000 (~0.257805343519) plus a chirality obstruction for Keller's E(2) quadrilateral. Zero sorry/axiom/native_decide outside Palomar statement-only Challenge.lean; public CI preflight #48610760985 passed; independently attested in Palomar Registry (PALOMAR-2026-12-12-000007 v1, run #48665656356 via con-ron + nanoda) and linked in merged google-deepmind/formal-conjectures PR #10789 (Dec 18, 2026).",
+  },
+  {
+    slug: "lanyonai/MaxwellEquations",
+    url: "https://github.com/lanyonai/MaxwellEquations",
+    license: "MIT",
+    tag: "Lean 4 + Rocq",
+    kicker: "Formally Verified C Numerical PDE Solvers (Lanyon Flagship)",
+    description:
+      "Representative flagship of Lanyon's 7 public verified C PDE/physics solver repos (MIT siblings: GeneralRelativisticMaxwell, IdealMHD, BurgersEquation, ElectrostaticVlasov, CompressibleEuler; plus AdvectionDiffusion without a license file). Commit 37061ddff1b2 (Dec 19, 2026) ships 14 C implementations (28,141 LOC) for 1D/2D/3D Maxwell and perfectly hyperbolic Maxwell solvers (2nd-order finite volume, p=1/p=2 DG) paired with 14 transpiled Lean 4 files (46,674 LOC, zero sorry/axiom) and 14 Rocq .v files (51,717 LOC). Caveats: no public GitHub Actions CI run or standalone Lake/Rocq manifest; transpiled from Lanyon's internal IEEE-754 symbolic prover; independent kernel replay and peer review pending.",
+  },
+  {
+    slug: "1337isnot1337/bsd-further",
+    url: "https://github.com/1337isnot1337/bsd-further",
+    license: "Apache-2.0",
+    tag: "Weak BSD (Lean)",
+    kicker: "Ongoing Simplification of Weak BSD over Q in Lean 4",
+    description:
+      "Ongoing Lean v4.34.1 effort (commit 21bbbb48bbe0, Dec 20, 2026, Apache-2.0) shortening and clarifying WeierstrassCurve.Affine.Rat.weakBSD from OpenAI Math result 386 (down from 14,694 modules / 2,088,968 lines to 13,749 modules / 1,844,771 lines at 4c809987: 6.43% fewer modules, 11.69% fewer lines). Public GitHub Actions run #50665788213 checked all 13,753 modules and weakBSD at d28fc4c4 with standard axioms only (propext, Classical.choice, Quot.sound); latest independent comparator check covers fd534782; subsequent PRs through HEAD pass lint/import CI while full Lean rebuild and external peer review remain ongoing.",
+  },
+  {
+    slug: "RattleSQL/RattleSQL",
+    url: "https://github.com/RattleSQL/RattleSQL",
+    live_url: "https://rattlesql.dev",
+    license: "MIT",
+    tag: "Rattle + AnTT",
+    kicker: "From-Scratch SQLite Rebuild in Anthropic's Rattle Language",
+    description:
+      "From-scratch SQLite rebuild in Anthropic's Rattle verification language (commit 10055da1fd6a, Dec 20, 2026, MIT, rattlesql.dev) spanning 38 Rattle (.rt) source files and 5 AnTT (.antt) spec/proof files covering wire varint decoding, B-tree reader, experimental writer, and crash-recovery transactions. Public GitHub Actions CI (Reader #50688980479, Pages #50688980429) passes on HEAD; v0.1.0 read-only CLI matches SQLite across 13 tables (102,197 rows) and 36 queries on main. Caveats: experimental writer and full SQLite parity remain in progress, and formal guarantees inherit Rattle/AnTT's research-preview threat model.",
+  },
+  {
+    slug: "LckyLke/wilf-six",
+    url: "https://github.com/LckyLke/wilf-six",
+    license: "Apache-2.0",
+    tag: "Wilf e <= 6",
+    kicker: "Kernel-Checked Lean 4 Proof of Wilf's Inequality for e <= 6",
+    description:
+      "Lean v4.36.0 + Mathlib formalization by Luke Friedrichs (commit 35dcfbb89973, Dec 20, 2026, 220 Lean files, Apache-2.0) proving Wilf.wilf_six_plain (Wilf's inequality c <= e|L| for every numerical semigroup of embedding dimension e <= 6) via 4,544 decide +kernel reductions with no external solver. Zero sorry and zero native_decide across the repo (4 axiom declarations appear only in scratch research/ files outside Wilf/). Public GitHub Actions CI (#50619448338) and Palomar mechanical preflight (#50621942767) passed; independent Palomar registry attestation and external peer review pending.",
+  },
+  {
+    slug: "josephbebel/lean-pcp-ug",
+    url: "https://github.com/josephbebel/lean-pcp-ug",
+    license: "Apache-2.0",
+    tag: "PCP & UG Libs",
+    kicker: "Lean 4 PCP, Unique Games & Fourier/Grassmann/Expander Libraries",
+    description:
+      "Lean v4.37.0 + Mathlib formalization suite (commit 0b5a1ad593fb, Dec 20, 2026, 9,933 Lean files, Apache-2.0) covering PCP, Unique Games, and hardness-of-approximation results (including corrected 251-query ABSSW binary PCP, BGHSV05 Theorem 2.5, and Rich Games hypercontractivity/long-code test) plus reusable Boolean/slice Fourier, Grassmann geometry, Gaussian analysis, error-correcting code, and expander libraries. Caveats: no public GitHub Actions CI run; repo contains sorry (46 matches across withdrawn/WIP modules), custom axiom declarations (56 matches), and native_decide (14 matches for finite checks); README instructs checking #print axioms per target theorem; external peer review pending.",
+  },
+  {
+    slug: "gaato/math",
+    url: "https://github.com/gaato/math",
+    live_url: "https://palomar-registry.org/?repo=gaato/math",
+    license: "Apache-2.0",
+    tag: "Palomar Suite",
+    kicker: "Palomar-Registered Arithmetic Derivatives & Number Theory in Lean 4",
+    description:
+      "Lean v4.37.1 formalization suite by Gakuto Furuya (commit a628b9cb0020, Dec 20, 2026, 978 Lean files across 12 projects and 63 comparison targets; Apache-2.0 code/Lean, CC BY 4.0 paper) focusing on arithmetic derivatives and number theory, including elementary proofs of Ufnarovski-Ahlander Conjectures 15-16 (Hexagon 2612.04826v1). Zero native_decide; sorry appears only in the 12 Palomar statement-only Challenge.lean files; public GitHub Actions Lean builds (#50625356996) and Palomar preflight (#50624024016) passed (LaTeX Paper checks #50625357080 failed on HEAD); 3 projects independently attested in Palomar Registry (PALOMAR-2026-12-20-000015, 000016, 000017); external peer review pending.",
+  },
+  {
+    slug: "feixukeji/restricted-burnside-4-5",
+    url: "https://github.com/feixukeji/restricted-burnside-4-5",
+    license: "Apache-2.0",
+    tag: "|R(4,5)| = 5^85380",
+    kicker: "Lean 4.28 & C++ Verification of Restricted Burnside Group R(4,5)",
+    description:
+      "Paper and formal Lean v4.28.0 + C++/Python verification suite by Xulei Sun and Ruiyang Hu (commit 298c679a0c05, Dec 20, 2026, 167 Lean files; Apache-2.0 code/data/Lean, CC BY 4.0 paper) proving |R(4,5)| = 5^85380 and nilpotency class 20 via R45.exact_R45 : R45.Exact (Theorem 2's Lie-ring identification is outside Lean). Zero sorry in Lean source; author-reported offline replay logs (~8.6 h summed Lean build, 66.17 GiB peak RAM) in anc/reference/lean/axioms.txt show propext, Classical.choice, Quot.sound plus Lean.ofReduceBool and Lean.trustCompiler (compiled evaluation for large finite checks); no public GitHub Actions CI run; independent replay and external peer review pending.",
+  },
+  {
+    slug: "b-mehta/OpenAIproofs",
+    url: "https://github.com/b-mehta/OpenAIproofs",
+    license: "Apache-2.0",
+    tag: "Lean v4.36.0",
+    kicker: "Trimmed Lean 4.36 Port of Selected OpenAI Math Proofs",
+    description:
+      "Bhavik Mehta's trimmed Lean v4.36.0 + Mathlib-only port (commit 12648d56eae5, Dec 21, 2026, 2,825 Lean files total; 2,817 modules / 588,268 lines under OAI/, carved from 211,584 upstream modules in openai/math) covering 7 comparator targets across 5 families (EffectiveABC, ExtendedRiemannHypothesis, HeckeArtin, EffectiveVojta, Schanuel, Beal, FermatLastTheorem; ComparatorChallenges/*.json included). Not affiliated with or endorsed by OpenAI; author-reported scratch build completes all six targets together in 471s wall / 17.8 GiB peak RAM; no public GitHub Actions CI run; statement semantics and external peer review remain under community audit.",
+  },
+  {
+    slug: "pae-labs/Refuto",
+    url: "https://github.com/pae-labs/Refuto",
+    live_url: "https://arxiv.org/abs/2612.29792",
+    license: "MIT",
+    tag: "arXiv:2612.29792",
+    kicker: "Specification-Bug Refutation for Kernel-Checked Lean 4 Proofs",
+    description:
+      "Formal-specification testing framework (commit 7fa4b50aceee, Dec 21, 2026, MIT, arXiv:2612.29792, 153 Python files, 71 Lean files) that checks whether kernel-checked Lean 4 theorems capture their intended mathematical claims by hunting contradictory/vacuous hypotheses, definition disagreements, and statement-vs-manuscript discrepancies inside a Linux bubblewrap/elan sandbox. Public GitHub Actions CI (ci #50757784642) passes on HEAD. Caveats: human review is still required to confirm tests ask the right question, and bounded searches can exhaust budget without finding a discrepancy.",
+  },
+  {
+    slug: "evale-notes/sl4-square-css-codes",
+    url: "https://github.com/evale-notes/sl4-square-css-codes",
+    license: "MIT",
+    tag: "CSS Codes (Lean)",
+    kicker: "Sharp Theta(N log N) CSS Distance-Product Bound in Lean 4.16",
+    description:
+      "Technical report and verification suite by E. Vale (commit 09ab3f978cff, Dec 21, 2026, MIT, Zenodo DOI 10.5281/zenodo.25484394) establishing a sharp Theta(N log N) distance-product bound for one-qubit CSS codes from all squares of bounded-degree graphs via 49-regular twisted Cayley graphs on SL_4(Z/(3*5^l)Z), a mod-15 filling certificate, and an F_4 reflection boundary. Backed by 3 standalone zero-Mathlib Core Lean v4.16.0 files and a zero-dependency Python verifier (repro/run.py). Caveats: author-reported offline verification only (no public GitHub Actions CI run); external peer review pending.",
+  },
+  {
+    slug: "evale-notes/transversal-ccz-rigidity",
+    url: "https://github.com/evale-notes/transversal-ccz-rigidity",
+    license: "MIT",
+    tag: "CCZ Rigidity",
+    kicker: "Zero-Axiom Lean 4.16 Proofs of Transversal CCZ Matching Rigidity",
+    description:
+      "Technical report and offline verification suite by E. Vale (commit bf62bc2710dd, Dec 21, 2026, MIT, Zenodo DOI 10.5281/zenodo.25490851) proving rigidity of low-weight transversal CCZ matchings on three binary CSS blocks (for w_X <= 8: d_Z = 3, k/n <= 1/15, kd^2/n <= 3/5), backed by 2 zero-Mathlib Core Lean v4.16.0 files (Extension.lean, Matching.lean; 26 named zero-axiom declarations), 15 SHA-256-manifested JSON tables, and a zero-dependency Python harness (repro/run.py). Caveats: author-reported offline runs only (no public GitHub Actions CI run); global extension at w_X = 10, 12 remains open; external peer review pending.",
+  },
+  {
+    slug: "AlexxRussell/erdos-436-parts-ii-palomar",
+    url: "https://github.com/AlexxRussell/erdos-436-parts-ii-palomar",
+    license: "Apache-2.0",
+    tag: "Erdos #436 (ii)",
+    kicker: "Palomar Lean 4.37.0 Package for Erdos Problem #436 Part (ii)",
+    description:
+      "Palomar Registry Lean v4.37.0 module-mode package by Alexander J. D. Russell (commit 390af4092413, Dec 21, 2026, Apache-2.0, Zenodo DOI 10.5281/zenodo.25476716) unconditionally proving Erdos436.erdos_436.parts.ii (Lambda(k, 3) < infinity for all odd k >= 3) and strict positive natural density against DeepMind FormalConjectures/ErdosProblems/436.lean (Erdos436Challenge.lean, Erdos436Core.lean, Erdos436Solution.lean; comparator.json permits only propext, Quot.sound, Classical.choice). Caveats: relies on pinned upstream Vulkin-prog/affine-elliott and GRH ports; no public GitHub Actions CI run; independent Palomar Registry attestation and external peer review pending.",
+  },
+  {
+    slug: "tunaovul/erdos857-sunflower-m8",
+    url: "https://github.com/tunaovul/erdos857-sunflower-m8",
+    license: "Apache-2.0",
+    tag: "M(8) = 45",
+    kicker: "Lean 4 Proof & Independent Searches for Sunflower Bound M(8) = 45",
+    description:
+      "Lean v4.33.1 + Mathlib formalization (commit 0c625b57b779, Dec 21, 2026, Apache-2.0, 72 Lean files) paired with an explicit 45-set construction (programs/search/construct.py) and two independent C++ exhaustive searches establishing M(8) = 45 (m(8,3) = 46, largest sunflower-free family on 8 points, Erdos #857 exact value). Caveats: author-reported ~20 min single-core local Lean build and Check.lean axiom inspection only (no public GitHub Actions CI run); independent replay and external peer review pending.",
+  },
+  {
+    slug: "Sinity/odd-upper-counts",
+    url: "https://github.com/Sinity/odd-upper-counts",
+    live_url: "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-21-000034&version=1",
+    license: "Apache-2.0",
+    tag: "PALOMAR-000034",
+    kicker: "Lean 4.37.1 Proof of Odd Upper-Count Set Family Asymptotic (MO #420184)",
+    description:
+      "Lean v4.37.1 formalization (commit 42979445afd6, Dec 21, 2026, Apache-2.0, Hexagon 2612.05298) proving lim_{n->infinity} (log_2 F_n) / 2^n = log_2(3/2) for families of subsets where every member is contained in an odd number of members, answering MathOverflow #420184. Registered in Palomar Registry (PALOMAR-2026-12-21-000034 v1). Caveats: no public GitHub Actions CI run in repo; external peer review pending.",
+  },
+  {
+    slug: "UnknownHacker1/unbeatable",
+    url: "https://github.com/UnknownHacker1/unbeatable",
+    live_url: "https://unknownhacker1.github.io/unbeatable/",
+    license: "Apache-2.0",
+    tag: "Rattle x86",
+    kicker: "Connect Four Solver Proved Down to x86-64 Bytes in Rattle",
+    description:
+      "Connect Four first-player solver written in Anthropic's Rattle (commit 1acfb6a119d6, Dec 21, 2026, Apache-2.0, 3 .rt files, 145 .antt proof files) proved under x86-model down to x86-64 machine code to never lose or draw and to finish by move 21, verifying an untrusted-search 135,585-entry opening table via Tree.antt, with a live playable web demo. Public GitHub Pages CI (#50855063920) passes for the site; no public Rattle/AnTT build CI run; formal guarantees inherit Rattle/AnTT's research-preview threat model.",
+  },
+  {
+    slug: "krukah/nlhe",
+    url: "https://github.com/krukah/nlhe",
+    license: "Apache-2.0",
+    tag: "Exact CFR (Lean)",
+    kicker: "Exact Rational CFR, Cast Proofs & No-Limit Hold'em in Lean 4",
+    description:
+      "Lean v4.36.0 + Mathlib formalization (commit 1e4015631663, Dec 21, 2026, Apache-2.0, 280 Lean files) built on krukah/mccfr implementing exact vanilla Counterfactual Regret Minimization over Q (Kuhn, Leduc, RPS), real-cast equivalence proofs (Compute.casts_cfrVanilla), and No-Limit Hold'em game logic, with #guard_msgs-pinned standard axioms (propext, Classical.choice, Quot.sound) in src/Axioms.lean. Public GitHub Actions CI (Lean Action CI #50745621210, Format & Lint #50745621265) passes on HEAD; external peer review pending.",
+  },
+  {
+    slug: "vepharix/MathGalaxy",
+    url: "https://github.com/vepharix/MathGalaxy",
+    live_url: "https://vepharix.github.io/MathGalaxy/",
+    license: "Apache-2.0",
+    tag: "3D Mathlib Map",
+    kicker: "Interactive 3D Lean 4 & Mathlib Dependency Explorer",
+    description:
+      "Interactive 3D WebGL explorer for Lean 4 / Mathlib concept and proof dependencies (commit 58582d0e8ed4, Dec 21, 2026, Apache-2.0, v1.1; 37 Python files, 6 Lean extractor files) mapping 7,316 nodes (6,970 declarations, 346 Mathlib directories), 609,855 dependency edges, and 31 step-by-step proof routes. Public GitHub Pages CI (#50728357832) passes. Caveat: README explicitly notes Chinese labels, explanations, and proof prose are LLM-generated and not expert-reviewed.",
+  },
+  {
+    slug: "notrabbits/rattle-couplet",
+    url: "https://github.com/notrabbits/rattle-couplet",
+    license: "Apache-2.0",
+    tag: "Rattle Specs",
+    kicker: "Contract Determinism & Ambiguity Checker for Rattle",
+    description:
+      "Unofficial Rattle specification-completeness checker (commit ddc2f5a80bde, Dec 21, 2026, Apache-2.0, 138 .rt files, 106 .antt proof files) that checks whether a Rattle function's ensures contract uniquely pins down its output: either AnTT checks a uniqueness proof, or Couplet exhibits a concrete input with two Rattle-verified implementations returning distinct outputs. Caveats: unofficial research tool; no public GitHub Actions CI run; inherits Rattle/AnTT's research-preview threat model.",
+  },
+  {
+    slug: "maxjski/rattle-utf8",
+    url: "https://github.com/maxjski/rattle-utf8",
+    license: "Apache-2.0",
+    tag: "AVX2 + AnTT",
+    kicker: "Formally Verified AVX2 UTF-8 Validator in Rattle",
+    description:
+      "AVX2 UTF-8 validator for x86-64 Linux written in Anthropic's Rattle (commit f103a5fe9162, Dec 21, 2026, Apache-2.0, 2 .rt files, 21 .antt proof files) with machine-checked AnTT proofs establishing both directions of (result = true) <-> IsUtf8 bytes.now down to AVX2 assembly. Author-reported KVM guest benchmarks vs simdutf 9.6.0 (Haswell AVX2, 64 KiB warm aligned buffers) report 1.01x on ASCII and 1.51x on 2-byte/3-byte text. Caveats: no bare-metal benchmarks yet; no public GitHub Actions CI run; inherits Rattle/AnTT's research-preview threat model.",
+  },
 ];
 
 /**
@@ -1534,5 +1757,16 @@ export const ECOSYSTEM_BENCHMARKS: readonly EcosystemBenchmark[] = [
     kicker: "Autonomous AI Research at the Frontier of Physics",
     description:
       "50 research tasks across 7 physics subdomains (41 open problems) scored by programmatic verifiers and Lean against published baselines (Apache-2.0 harness at OpenRSI-Foundation/openphysics-bench). Across 1,200 6-hour runs, agents advanced beyond references on 30 of 41 open problems, yielding 35 new results.",
+  },
+  {
+    id: "openbind",
+    name: "openbind.uk",
+    url: "https://openbind.uk/",
+    secondary_url: "https://huggingface.co/spaces/openadmet/openbind-blind-challenge-1",
+    secondary_label: "Zika NS2B-NS3 Blind Challenge Leaderboard",
+    badge: "Protein-Ligand",
+    kicker: "OpenBind Blind Challenge: Structure-Based Protein-Ligand Benchmark",
+    description:
+      "Open-access protein-ligand structure and affinity benchmark run by the OpenBind Consortium (Diamond Light Source, Oxford, Washington, Columbia, EMBL-EBI, OMSF) with OpenADMET. First blind challenge (concluded Dec 18, 2026) evaluated 51 teams with methods reports plus 5 baselines across 400 unseen X-ray crystallography Zika NS2B-NS3 protease complexes (200 live, 200 held-out) on stereochemistry-checked success rate, BiSyRMSD, and lDDT-PLI (top entry 83.25% vs OpenBind-0 60.25% and AlphaFold3 50.00%).",
   },
 ];

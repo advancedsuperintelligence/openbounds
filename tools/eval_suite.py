@@ -500,7 +500,7 @@ def format_suite_list(suites_doc: dict) -> str:
 def format_eval_report(report: dict) -> str:
     """Format human-readable suite evaluation summary and per-domain breakdown."""
     lines = [
-        f"Suite: {report['suite_id']} — {report['title']} (version {report['version']})",
+        f"Suite: {report['suite_id']} - {report['title']} (version {report['version']})",
         (
             f"Verified: {report['verified_count']}/{report['problem_count']} "
             f"(submitted files: {report['submitted_count']}, "

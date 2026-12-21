@@ -43,7 +43,7 @@ Curator PRs add verifiable problem families and earn **+30 Curator Points** afte
 
 1. Follow the full contract in [docs/CURATOR_SPEC.md](docs/CURATOR_SPEC.md).
 2. Modify or add **only**:
-   - `problems/<id>/verify.py` (pure Python stdlib only — AST-checked against `sys.stdlib_module_names`, deterministic, `< 1s`, no network/subprocess/filesystem writes)
+   - `problems/<id>/verify.py` (pure Python stdlib only - AST-checked against `sys.stdlib_module_names`, deterministic, `< 1s`, no network/subprocess/filesystem writes)
    - `problems/catalog.json`
    - `tests/test_verifiers.py` (positive + negative unit tests)
 3. **Validate locally before opening your PR:**

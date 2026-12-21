@@ -223,7 +223,7 @@ export function classifyBreakthrough(
 
   const parts: string[] = [];
   if (tier === "candidate_advance" && entry) {
-    parts.push(`Candidate advance (${score} vs published best ${entry.published_best} — pending independent review)`);
+    parts.push(`Candidate advance (${score} vs published best ${entry.published_best} - pending independent review)`);
   } else if ((tier === "matches_literature" || tier === "proven_optimum") && entry) {
     parts.push(
       entry.proven_optimal
