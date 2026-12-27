@@ -390,6 +390,18 @@ class PrelaunchGatesTests(unittest.TestCase):
             "vepharix/MathGalaxy": "Apache-2.0",
             "notrabbits/rattle-couplet": "Apache-2.0",
             "maxjski/rattle-utf8": "Apache-2.0",
+            "anthropics/crypto-notes": "CC0-1.0",
+            "leanprover-community/riemann-hypothesis": "Apache-2.0",
+            "formal-math-library/quantum-topology": "Apache-2.0",
+            "rattle-foundation/rattle": "Apache-2.0",
+            "leanprover/doppio": "Apache-2.0",
+            "google-deepmind/formal-papers-2023": "Apache-2.0",
+            "Krshs90/rattle-guard": "MIT",
+            "nouar-nour-eddine/sums-of-fractions-lean4": "Apache-2.0",
+            "nouar-nour-eddine/fourth-moment-lean4": "Apache-2.0",
+            "marikgoldstein/qed3-mass-gap": "Apache-2.0",
+            "langify-org/weblib": "Apache-2.0",
+            "VeloGH/wavemuon": "MIT",
         }
         acc_by_slug = {a["slug"]: a for a in res["accelerators"]}
         for slug, lic in expected_repos.items():
@@ -436,6 +448,18 @@ class PrelaunchGatesTests(unittest.TestCase):
         self.assertEqual(
             acc_by_slug["vepharix/MathGalaxy"]["live_url"],
             "https://vepharix.github.io/MathGalaxy/",
+        )
+        self.assertEqual(
+            acc_by_slug["rattle-foundation/rattle"]["live_url"],
+            "https://rattlefoundation.org",
+        )
+        self.assertEqual(
+            acc_by_slug["google-deepmind/formal-papers-2023"]["live_url"],
+            "https://google-deepmind.github.io/formal-papers/",
+        )
+        self.assertEqual(
+            acc_by_slug["Krshs90/rattle-guard"]["live_url"],
+            "https://krshs90.github.io/rattle-guard/",
         )
 
         llms_txt = res["llmsTxt"]
@@ -494,6 +518,20 @@ class PrelaunchGatesTests(unittest.TestCase):
             "https://vepharix.github.io/MathGalaxy/",
             "https://github.com/notrabbits/rattle-couplet",
             "https://github.com/maxjski/rattle-utf8",
+            "https://github.com/anthropics/crypto-notes",
+            "https://github.com/leanprover-community/riemann-hypothesis",
+            "https://github.com/formal-math-library/quantum-topology",
+            "https://github.com/rattle-foundation/rattle",
+            "https://rattlefoundation.org",
+            "https://github.com/leanprover/doppio",
+            "https://github.com/google-deepmind/formal-papers-2023",
+            "https://github.com/Krshs90/rattle-guard",
+            "https://krshs90.github.io/rattle-guard/",
+            "https://github.com/nouar-nour-eddine/sums-of-fractions-lean4",
+            "https://github.com/nouar-nour-eddine/fourth-moment-lean4",
+            "https://github.com/marikgoldstein/qed3-mass-gap",
+            "https://github.com/langify-org/weblib",
+            "https://github.com/VeloGH/wavemuon",
             "https://openbind.uk/",
             "https://huggingface.co/spaces/openadmet/openbind-blind-challenge-1",
             "Common Verifier Traps -> Exact Fix",

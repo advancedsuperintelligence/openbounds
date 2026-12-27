@@ -1701,6 +1701,117 @@ export const FORMAL_PROOF_ACCELERATORS: readonly FormalProofAccelerator[] = [
     description:
       "AVX2 UTF-8 validator for x86-64 Linux written in Anthropic's Rattle (commit f103a5fe9162, Dec 21, 2026, Apache-2.0, 2 .rt files, 21 .antt proof files) with machine-checked AnTT proofs establishing both directions of (result = true) <-> IsUtf8 bytes.now down to AVX2 assembly. Author-reported KVM guest benchmarks vs simdutf 9.6.0 (Haswell AVX2, 64 KiB warm aligned buffers) report 1.01x on ASCII and 1.51x on 2-byte/3-byte text. Caveats: no bare-metal benchmarks yet; no public GitHub Actions CI run; inherits Rattle/AnTT's research-preview threat model.",
   },
+  {
+    slug: "anthropics/crypto-notes",
+    url: "https://github.com/anthropics/crypto-notes",
+    license: "CC0-1.0",
+    tag: "222 Crypto Notes",
+    kicker: "Anthropic Open-Source Cryptography Notes & Lean 4 Proofs",
+    description:
+      "Anthropic's public archive of 222 numbered cryptography research notes (notes/000001-threshold-ml-dsa through 000222-security-games-against-vcvio; commit a9d52cd52f43, Dec 22, 2026; dual-licensed CC0-1.0 or MIT) spanning 33,089+ Lean 4 files (sampled notes pin Lean v4.34.1), 5,004+ Rust files, and 4,104+ Python files across post-quantum signatures, KEMs, VOPRFs, ZK/MPC, and quantum security games. Caveats: presented as-is without warranty (PRs/issues disabled); no public Lean build CI (only dependency graph updates); repo-wide code search shows sorry (49 matches across controls/challenges), axiom (4,272 matches), and native_decide (26 matches), so each note requires individual axiom inspection and peer review.",
+  },
+  {
+    slug: "leanprover-community/riemann-hypothesis",
+    url: "https://github.com/leanprover-community/riemann-hypothesis",
+    license: "Apache-2.0",
+    tag: "RH + GRH (Lean)",
+    kicker: "Community Lean 4 Cleanup of 2026 Alpoge RH & GRH Proofs",
+    description:
+      "Community-led Lean v4.38.0-rc2 cleanup and maintenance of the 2026 Alpoge proofs of the Riemann Hypothesis and GRH for Dirichlet L-functions (commit cd1812347050, Dec 21, 2026, Apache-2.0, 826 Lean files / ~306k LOC; based on lsernau/grh-lean 72fead102f66). src/Main.lean targets Mathlib's RiemannHypothesis plus four Dirichlet L-function zero theorems with Comparator setups against Challenge.lean and DeepMind FormalConjectures. Zero native_decide; sorry appears only in the 2 statement-only challenge files; public CI (batch building #52179534797, inbox #52180761506) passes on HEAD. Caveats: ongoing community refactoring; mathematical peer review and statement-semantics audit remain in progress.",
+  },
+  {
+    slug: "formal-math-library/quantum-topology",
+    url: "https://github.com/formal-math-library/quantum-topology",
+    license: "Apache-2.0",
+    tag: "1,819 Results",
+    kicker: "Lean 4 Quantum Topology & Geometric Langlands Library",
+    description:
+      "Lean v4.33.1 library of quantum topology maintained by David Jordan and Shayne Longpre (commit 4934c65b02a1, Dec 23, 2026; Apache-2.0 code/Lean, CC-BY-4.0 English prose; not an officially supported Anthropic product) covering knots, braids, 3- and 4-manifolds, quantum groups, tensor categories, TFTs, knot homologies, and topological phases. Author-reported totals: 356,343 Lean files / 77M lines, 1,819 proved results across 421 pinnacles (380 fully proved including a characteristic-zero geometric Langlands formulation, 34 containing unproved conjectures, 5 where Lean contradicts the authors' reading of a listed source claim, 1 open, 1 unproved published result) plus 62 definition-agreement proofs. Caveats: author-reported pinnacles/axioms.csv lists standard axioms only with no custom axioms or native_decide (sorry only in *Statements.lean by design), but this exact copy has not been built in one run (built in shares across machines), no public Lean CI run exists, AI-judged definition audits can miss faults, and 4 pinnacles remain unfinished.",
+  },
+  {
+    slug: "rattle-foundation/rattle",
+    url: "https://github.com/rattle-foundation/rattle",
+    live_url: "https://rattlefoundation.org",
+    license: "Apache-2.0",
+    tag: "Rattle + AnTT",
+    kicker: "Community Continuation of Rattle Verified Systems Language",
+    description:
+      "Independent volunteer continuation of Anthropic's Rattle Rust-like verified systems language and AnTT cubical proof assistant (commit 75ab64c4d6e4, Dec 27, 2026, Apache-2.0, rattlefoundation.org; carrying on work from Open Rattle; not affiliated with Anthropic or Open Rattle). Ships Linux and Windows downloads, arm64-model and ptx-model directories alongside 5,381+ .rt, 36,660+ .antt, and 1,788+ .rs files. Caveats: active volunteer development; inherits Rattle/AnTT's documented threat model (rattle/docs/THREAT_MODEL.md: surface Rattle-to-MIR frontend is trusted, MIR-to-machine-code is proved, machine-code-to-CPU/OS is tested rather than proved).",
+  },
+  {
+    slug: "leanprover/doppio",
+    url: "https://github.com/leanprover/doppio",
+    license: "Apache-2.0",
+    tag: "Verified x86 Checker",
+    kicker: "Neurocompiled x86-64 Lean Proof Checker with Binary Soundness Proof",
+    description:
+      "Official leanprover experimental research preview (commit 519cff12133e, Dec 24, 2026, Apache-2.0, Lean v4.37.0, 10,205 Lean files): con-leche Lean proof checker neurocompiled directly to x86-64 assembly (checker/bin/doppio) with a Lean soundness theorem (Doppio.sound) over the finished binary's SHA-256 bytes against the Kraken x86-64 model (exit 0 implies con-leche acceptance, set-theoretic model existence, and no proof of False/Empty). Author-reported Mathlib benchmark (Lean 4.38.0-rc1 export, 1 vCPU EC2 r7a.2xlarge): 99.1B instructions, 55.76s, 10.65 GiB peak RSS. Public Checker CI (#51612348104) passes on HEAD against archived Dec 2026 Lean Kernel Arena inputs. Caveats: unsupported research preview; full proof replay (check.sh / Verify release proofs) is manual on a large runner rather than automatic on every push; trusts the Kraken x86-64 model, Linux syscall behavior, and Lean's standard axioms.",
+  },
+  {
+    slug: "google-deepmind/formal-papers-2023",
+    url: "https://github.com/google-deepmind/formal-papers-2023",
+    live_url: "https://google-deepmind.github.io/formal-papers/",
+    license: "Apache-2.0",
+    tag: "PaperLib 2023",
+    kicker: "DeepMind PaperLib Lean 4 Formalizations of 2023 Papers",
+    description:
+      "Standalone Lean 4 formalizations of 2023 mathematics and computer science papers (commit b88130070ffb, Dec 23, 2026, Apache-2.0, 30,732 Lean files under arxiv/ and other/), built on Google DeepMind's shared PaperLib library. Public GitHub Actions Formal Papers CI (#51375681417) passes on HEAD. Not an officially supported Google product.",
+  },
+  {
+    slug: "Krshs90/rattle-guard",
+    url: "https://github.com/Krshs90/rattle-guard",
+    live_url: "https://krshs90.github.io/rattle-guard/",
+    license: "MIT",
+    tag: "37 Audit Rules",
+    kicker: "Static Contract Auditor & Cheat Synthesizer for Rattle",
+    description:
+      "Static contract auditor and counterexample/cheat synthesizer for Anthropic's Rattle (commit 12ae17f805b1, Dec 27, 2026, MIT; 76 Rust, 28 Python, 24 .rt, 16 .antt files; CLI, MCP, LSP, VS Code, GitHub Action) implementing 37 rules to catch weak or cheatable ensures contracts and skipped proofs (author-reported 227/232 weak PRs caught at 0.5% false-alarm rate). Public GitHub Actions CI (#52162379516) and Pages (#52162379580) pass on HEAD. Caveats: static rules and cheat synthesis are bounded heuristics; optional --run/--prove modes inherit Rattle/AnTT's research-preview threat model.",
+  },
+  {
+    slug: "nouar-nour-eddine/sums-of-fractions-lean4",
+    url: "https://github.com/nouar-nour-eddine/sums-of-fractions-lean4",
+    license: "Apache-2.0",
+    tag: "Lean v4.37.0-rc1",
+    kicker: "Lean 4 Formalization of Non-Degenerate Sums of Fractions",
+    description:
+      "Lean v4.37.0-rc1 + Mathlib formalization by Nour Eddine Nouar (commit 0d28a9b082dc, Dec 23, 2026, Apache-2.0, 9 Lean files, Zenodo DOI 10.5281/zenodo.25564677, paper 10.5281/zenodo.25550487) proving SumsFractions.thm_fractions and thm_fractions_equal unconditionally, and assembly_thm_equation / assembly_cor_equation as explicit implications on Bloom-Kuperberg (BKHypothesis) and Heath-Brown (HBHypothesis) with no custom axioms. AxiomCheck.lean enforces standard axioms only (propext, Classical.choice, Quot.sound); public GitHub Actions Lean build (#51326005673) passes on HEAD. Caveats: Remarks 4.6 and 5.3 are not formalized; external peer review pending.",
+  },
+  {
+    slug: "nouar-nour-eddine/fourth-moment-lean4",
+    url: "https://github.com/nouar-nour-eddine/fourth-moment-lean4",
+    license: "Apache-2.0",
+    tag: "Fourth Moment",
+    kicker: "Lean 4 Formalization of Fourth Moment of Reduced Residues",
+    description:
+      "Palomar-ready Lean v4.37.0-rc1 + Mathlib formalization by Nour Eddine Nouar (commit 98e1be19106d, Dec 26, 2026, Apache-2.0, 13 Lean files, Zenodo DOI 10.5281/zenodo.25427025, paper 10.5281/zenodo.25109588) proving the exact fourth-moment identity and Gaussian error bounds for reduced residues in short intervals (FourthMomentZ.thm_main, cor_moments, cor_R4, prop_P3, prop_sharph, rem_prime*) with explicit hypothesis arguments (HeathBrownBound, MS04R2Asymptotic) and zero sorry outside statement-only Challenge.lean. Public GitHub Actions Lean build (#51870102536) passes on HEAD; author-reported local unsandboxed lake comparator passed (nanoda + Lean kernel). Caveats: sandboxed Palomar Registry attestation and external peer review pending.",
+  },
+  {
+    slug: "marikgoldstein/qed3-mass-gap",
+    url: "https://github.com/marikgoldstein/qed3-mass-gap",
+    license: "Apache-2.0",
+    tag: "Scalar QED3",
+    kicker: "Lean 4 Proof of Mass Gap in 3D Villain Abelian Higgs Model",
+    description:
+      "Paper and Lean v4.35.0-rc2 + Mathlib formalization by M. Goldstein and A. Guevara (commit ae798153b56c, Dec 22, 2026, Apache-2.0, 396 Lean files / ~194,300 lines, incorporating 28 files from Scott Armstrong's balaban-lean; AI-assisted) proving a mass gap mu > 0, reflection positivity, non-triviality, and non-Gaussianity for subsequential continuum limits of a family of 3D Villain lattice abelian Higgs (scalar QED3) models deep in the Higgs phase (RK.mainThmK, RK.mainThmK_couplings; author-reported zero sorry, standard axioms propext, Classical.choice, Quot.sound only). Caveats: no public GitHub Actions CI run; does not prove continuum-limit uniqueness, quantitative gap size, scattering interaction, strong-coupling/phase-transition behavior, or identification with the standard continuum abelian Higgs action; independent kernel replay and external peer review pending.",
+  },
+  {
+    slug: "langify-org/weblib",
+    url: "https://github.com/langify-org/weblib",
+    license: "Apache-2.0",
+    tag: "Web Standards",
+    kicker: "Mathlib for the Web: Formalizing Web & IETF Standards in Lean 4",
+    description:
+      "Lean v4.37.1 library (commit 501706936078, Dec 23, 2026, Apache-2.0, 265 Lean files) formalizing Web and IETF specifications with parse/encode round-trip proofs, currently covering ABNF grammars, UTF-8 (RFC 3629), RFC 3339 dates, URI reference resolution, SSE parsing, JSON (RFC 8259), JSON Pointer (RFC 6901), JSON Schema 2020-12, and JSON-RPC 2.0. Public GitHub Actions Weblib CI (#51213492374) passes on HEAD. Caveats: early-stage library; broader HTTP, QUIC, HTML, OAuth, and W3C targets remain long-term roadmap items.",
+  },
+  {
+    slug: "VeloGH/wavemuon",
+    url: "https://github.com/VeloGH/wavemuon",
+    license: "MIT",
+    tag: "185 Lean Theorems",
+    kicker: "WaveMuon v5.1.0 Fused Triton Kernels & Standalone Lean 4 Proofs",
+    description:
+      "WaveMuon v5.1.0 spectral matrix optimizer (commit 0d9eeda0853a, Dec 23, 2026, MIT; 30 Python/Triton files) combining fused bf16 X-Space and int8/log2-uint8 Triton kernels with a standalone zero-dependency Lean v4.37.1 proof file (lean/WaveMuon.lean, 3,255 lines, 185 theorems, verified zero sorry, zero custom axiom, zero native_decide, 60 #print axioms checks) covering scalar algebraic, polynomial cascade, and variational lemmas over OrderedCommRing / OrderedField. Caveats: no public GitHub Actions CI run; Lean proofs cover scalar algebraic/polynomial lemmas rather than the Triton GPU kernel implementations or author-reported A100 benchmarks; external peer review pending.",
+  },
 ];
 
 /**
