@@ -402,6 +402,20 @@ class PrelaunchGatesTests(unittest.TestCase):
             "marikgoldstein/qed3-mass-gap": "Apache-2.0",
             "langify-org/weblib": "Apache-2.0",
             "VeloGH/wavemuon": "MIT",
+            "vjeux/slean": "Apache-2.0",
+            "pengzhang91/lean-ir-tool": "Apache-2.0",
+            "Halley-Lab/hee": "MIT",
+            "shergin/inlean": "Apache-2.0",
+            "kitproj/go2lean": "MIT",
+            "ProofMesh-org/ProofMesh": "MIT",
+            "HMarcusWH/Riemann-Encabulator-2": "Apache-2.0",
+            "matrujillo10/siv": "Apache-2.0",
+            "ersinkoc/proofonce": "MIT",
+            "gosuda/verificable": "Apache-2.0",
+            "MilesCranmer/julia2lean": "Apache-2.0",
+            "zianyan233/lean-proof-audit": "Apache-2.0",
+            "Litenova-Solutions/LiteVerify": "MIT",
+            "loading-R/lean-proof-assistant": "Apache-2.0",
         }
         acc_by_slug = {a["slug"]: a for a in res["accelerators"]}
         for slug, lic in expected_repos.items():
@@ -460,6 +474,26 @@ class PrelaunchGatesTests(unittest.TestCase):
         self.assertEqual(
             acc_by_slug["Krshs90/rattle-guard"]["live_url"],
             "https://krshs90.github.io/rattle-guard/",
+        )
+        self.assertEqual(
+            acc_by_slug["vjeux/slean"]["live_url"],
+            "https://vjeux.github.io/slean/",
+        )
+        self.assertEqual(
+            acc_by_slug["Halley-Lab/hee"]["live_url"],
+            "https://halley-lab.github.io/hee/",
+        )
+        self.assertEqual(
+            acc_by_slug["HMarcusWH/Riemann-Encabulator-2"]["live_url"],
+            "https://allfatherbi.com/research/riemann-encabulator/",
+        )
+        self.assertEqual(
+            acc_by_slug["matrujillo10/siv"]["live_url"],
+            "https://sivlang.com",
+        )
+        self.assertEqual(
+            acc_by_slug["Litenova-Solutions/LiteVerify"]["live_url"],
+            "https://www.litenova.solutions/LiteVerify",
         )
 
         llms_txt = res["llmsTxt"]
@@ -532,6 +566,25 @@ class PrelaunchGatesTests(unittest.TestCase):
             "https://github.com/marikgoldstein/qed3-mass-gap",
             "https://github.com/langify-org/weblib",
             "https://github.com/VeloGH/wavemuon",
+            "https://github.com/vjeux/slean",
+            "https://vjeux.github.io/slean/",
+            "https://github.com/pengzhang91/lean-ir-tool",
+            "https://github.com/Halley-Lab/hee",
+            "https://halley-lab.github.io/hee/",
+            "https://github.com/shergin/inlean",
+            "https://github.com/kitproj/go2lean",
+            "https://github.com/ProofMesh-org/ProofMesh",
+            "https://github.com/HMarcusWH/Riemann-Encabulator-2",
+            "https://allfatherbi.com/research/riemann-encabulator/",
+            "https://github.com/matrujillo10/siv",
+            "https://sivlang.com",
+            "https://github.com/ersinkoc/proofonce",
+            "https://github.com/gosuda/verificable",
+            "https://github.com/MilesCranmer/julia2lean",
+            "https://github.com/zianyan233/lean-proof-audit",
+            "https://github.com/Litenova-Solutions/LiteVerify",
+            "https://www.litenova.solutions/LiteVerify",
+            "https://github.com/loading-R/lean-proof-assistant",
             "https://openbind.uk/",
             "https://huggingface.co/spaces/openadmet/openbind-blind-challenge-1",
             "Common Verifier Traps -> Exact Fix",

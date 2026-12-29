@@ -1812,6 +1812,137 @@ export const FORMAL_PROOF_ACCELERATORS: readonly FormalProofAccelerator[] = [
     description:
       "WaveMuon v5.1.0 spectral matrix optimizer (commit 0d9eeda0853a, Dec 23, 2026, MIT; 30 Python/Triton files) combining fused bf16 X-Space and int8/log2-uint8 Triton kernels with a standalone zero-dependency Lean v4.37.1 proof file (lean/WaveMuon.lean, 3,255 lines, 185 theorems, verified zero sorry, zero custom axiom, zero native_decide, 60 #print axioms checks) covering scalar algebraic, polynomial cascade, and variational lemmas over OrderedCommRing / OrderedField. Caveats: no public GitHub Actions CI run; Lean proofs cover scalar algebraic/polynomial lemmas rather than the Triton GPU kernel implementations or author-reported A100 benchmarks; external peer review pending.",
   },
+  {
+    slug: "vjeux/slean",
+    url: "https://github.com/vjeux/slean",
+    live_url: "https://vjeux.github.io/slean/",
+    license: "Apache-2.0",
+    tag: "Fast Lean 4 CLI",
+    kicker: "Drop-In Rust Lean 4 Toolchain Manager & Runner",
+    description:
+      "Drop-in Rust Lean 4 toolchain manager and runner (commit 341977048225, Dec 29, 2026, Apache-2.0, vjeux.github.io/slean) designed for fast cross-version Lean 4 execution and workspace caching. Public GitHub Actions Pages (#52443340517) and verify (#52426520342) runs pass. Caveats: third-party drop-in runner rather than official leanprover/elan; verify pinned toolchain compatibility per project.",
+  },
+  {
+    slug: "pengzhang91/lean-ir-tool",
+    url: "https://github.com/pengzhang91/lean-ir-tool",
+    license: "Apache-2.0",
+    tag: "Lean -> English",
+    kicker: "Kernel-Verified Lean 4 Theorem-to-English Translator",
+    description:
+      "Lean 4 theorem-to-English translator (commit b68fea92f91e, Dec 29, 2026, Apache-2.0) pairing readable natural-language rendering of Lean 4 theorem statements with Lean kernel verification of the underlying definitions and statements. Public GitHub Actions Pages CI (#52561044938) passes. Caveats: prose translations still require human mathematical review for subtle specification semantics.",
+  },
+  {
+    slug: "Halley-Lab/hee",
+    url: "https://github.com/Halley-Lab/hee",
+    live_url: "https://halley-lab.github.io/hee/",
+    license: "MIT",
+    tag: "Open Benchmark",
+    kicker: "Humanity's Endless Exam: Co-Evolving Lean & Python Open-Problem Benchmark",
+    description:
+      "Co-evolving open-problem benchmark (commit 2661746789ab, Dec 29, 2026, MIT, halley-lab.github.io/hee) where humans and AI agents propose and solve problems in Lean 4 or Python; original problems still open after five days qualify for review, enter the active benchmark, and graduate to the solved dataset once resolved. Public GitHub Actions Triage CI (#52558063980) passes. Caveats: rolling community-curated benchmark; problem novelty and grading depend on ongoing triage review.",
+  },
+  {
+    slug: "shergin/inlean",
+    url: "https://github.com/shergin/inlean",
+    license: "Apache-2.0",
+    tag: "Inline Lean in Rust",
+    kicker: "Embed Inline Lean 4 Directly Inside Rust Checked by the Lean Kernel",
+    description:
+      "Rust toolchain integration (commit d5d0aa2e9cc3, Dec 28, 2026, Apache-2.0) allowing inline Lean 4 code and proofs directly inside Rust source files, type-checked by the Lean 4 kernel and compiled to Rust. Public GitHub Actions CI (#52218419994) passes on HEAD. Caveats: early-stage compiler/macro bridge; verify FFI boundary and Rust-to-Lean semantic assumptions for safety-critical code.",
+  },
+  {
+    slug: "kitproj/go2lean",
+    url: "https://github.com/kitproj/go2lean",
+    license: "MIT",
+    tag: "Go -> Lean 4",
+    kicker: "Translate Go Programs into Lean 4 for Formal Verification",
+    description:
+      "Go-to-Lean 4 translator (commit a60b32d866cc, Dec 29, 2026, MIT) that converts Go source programs into Lean 4 models for formal verification. Public GitHub Actions CI (#52561649306) passes on HEAD. Caveats: translation fidelity depends on the supported Go language subset and runtime/concurrency model.",
+  },
+  {
+    slug: "ProofMesh-org/ProofMesh",
+    url: "https://github.com/ProofMesh-org/ProofMesh",
+    license: "MIT",
+    tag: "MCP Sub-Lemma DAG",
+    kicker: "Rust & Lean 4 Multi-Agent MCP Theorem-Proving Cluster",
+    description:
+      "Microservice-style Rust and Lean 4 multi-agent theorem-proving cluster (commit af623366b7ad, Dec 29, 2026, MIT) coordinating collaborative Lean 4 proof search over MCP with a closed sub-lemma DAG and cross-repo workbench workflows. Caveats: active multi-service architecture under rapid development; verify final Lean kernel builds independently.",
+  },
+  {
+    slug: "HMarcusWH/Riemann-Encabulator-2",
+    url: "https://github.com/HMarcusWH/Riemann-Encabulator-2",
+    live_url: "https://allfatherbi.com/research/riemann-encabulator/",
+    license: "Apache-2.0",
+    tag: "Proof Certificates",
+    kicker: "Dependency-Free Rust Exact Math & Portable Proof Certificate Verifier",
+    description:
+      "Exact mathematical computation and proof verification engine (commit 4dddfd116173, Dec 29, 2026, Apache-2.0, allfatherbi.com/research/riemann-encabulator/) with a dependency-free Rust core, extensible domains, portable proof certificates, MCP server, and Lean-formalized soundness results. Public GitHub Actions CI (Staged optional Rust profiles #52446402965, Encabulator MCP #52446402943, Research integration #52446402909) passes. Caveats: domain certificates and research modules remain under active development and external review.",
+  },
+  {
+    slug: "matrujillo10/siv",
+    url: "https://github.com/matrujillo10/siv",
+    live_url: "https://sivlang.com",
+    license: "Apache-2.0",
+    tag: "Rust + Z3",
+    kicker: "Static Rule & Invariant Conflict Checker for AI Agents",
+    description:
+      "Rust and Z3 static architectural rule and invariant conflict checker (commit ff6bf3738a8e, Dec 27, 2026, Apache-2.0, sivlang.com) that checks code, schemas, and infrastructure against explicit rules and uses Z3 to detect contradictions between rules for AI coding agents. Public GitHub Actions CI (#52143633608) and Site CI (#52143633632) pass on HEAD. Caveats: guarantees are bounded by the encoded architectural rule set and Z3 solver timeouts.",
+  },
+  {
+    slug: "ersinkoc/proofonce",
+    url: "https://github.com/ersinkoc/proofonce",
+    license: "MIT",
+    tag: "TS Contracts",
+    kicker: "Rust & TypeScript Inline Contract Prover for TypeScript Functions",
+    description:
+      "Rust and TypeScript formal inline contract prover (commit 4cee4c3f7557, Dec 29, 2026, MIT) that verifies TypeScript functions against inline code contracts once rather than relying solely on repeated test runs. Public GitHub Actions CI (#52552899182), Binaries (#52552899152), and Website (#52552899221) pass on HEAD. Caveats: covers the supported TypeScript contract subset; external runtime and library boundaries remain unverified.",
+  },
+  {
+    slug: "gosuda/verificable",
+    url: "https://github.com/gosuda/verificable",
+    license: "Apache-2.0",
+    tag: "Rust + Lean + DST",
+    kicker: "Rust Lean 4, Property-Based & Deterministic Simulation Testing with Replay",
+    description:
+      "Zero-configuration verification suite for Rust (commit f1d1bcbf9319, Dec 29, 2026, Apache-2.0) combining Lean 4 proofs, property-based testing, and deterministic simulation testing with exact replay of inputs, thread schedules, and network faults. Public GitHub Actions Verify (#52537586056), Platforms (#52537586160), and Windows amd64 (#52537586127) pass on HEAD. Caveats: simulation and property checks are bounded by explored schedules and test budgets.",
+  },
+  {
+    slug: "MilesCranmer/julia2lean",
+    url: "https://github.com/MilesCranmer/julia2lean",
+    license: "Apache-2.0",
+    tag: "Julia -> Lean 4",
+    kicker: "Julia Lowered IR to Lean 4 Translator for Scientific Verification",
+    description:
+      "Research prototype by Miles Cranmer (commit fbfb6b847a0b, Dec 29, 2026, Apache-2.0) translating Julia's lowered IR into Lean 4 for formal verification of scientific computing routines. Caveats: explicitly flagged as an early research prototype; no public GitHub Actions CI run; semantics of translated Julia IR require careful manual audit.",
+  },
+  {
+    slug: "zianyan233/lean-proof-audit",
+    url: "https://github.com/zianyan233/lean-proof-audit",
+    license: "Apache-2.0",
+    tag: "Axiom Diff Guard",
+    kicker: "Structural Compatibility & Axiom/Declaration Diff Guard for Lean 4",
+    description:
+      "Structural compatibility guard for built Lean 4 modules (commit b47980bcfae1, Dec 29, 2026, Apache-2.0) providing declaration and axiom diffs alongside explicit source-import impact planning to catch silent theorem-signature or axiom regressions. Public GitHub Actions CI (#52445610814) passes on HEAD. Caveats: inspects trusted built module metadata rather than replaying proofs from scratch.",
+  },
+  {
+    slug: "Litenova-Solutions/LiteVerify",
+    url: "https://github.com/Litenova-Solutions/LiteVerify",
+    live_url: "https://www.litenova.solutions/LiteVerify",
+    license: "MIT",
+    tag: ".NET SMT + DST",
+    kicker: "NativeAOT Verification Framework, Deterministic Sim Runner & SMT Prover",
+    description:
+      "Zero-reflection, NativeAOT verification framework for .NET 11 (commit a87e8a289725, Dec 28, 2026, MIT, litenova.solutions/LiteVerify) bundling a deterministic simulation runner and SMT theorem prover. Public GitHub Actions CI (#52370805587) and Release (#52363885002) pass on HEAD. Caveats: targets .NET 11 preview/NativeAOT ecosystems; verify SMT encoding fidelity for domain-specific invariants.",
+  },
+  {
+    slug: "loading-R/lean-proof-assistant",
+    url: "https://github.com/loading-R/lean-proof-assistant",
+    license: "Apache-2.0",
+    tag: "VS Code + Mathlib",
+    kicker: "VS Code Lean 4 & Mathlib Proof Assistant",
+    description:
+      "VS Code extension for Lean 4 and Mathlib proof authoring (commit 91290eacaf13, Dec 28, 2026, Apache-2.0) supporting mechanical proof step completion, selected Lean error explanation, and Mathlib theorem lookup with bilingual zh/en UI and multi-provider/Codex backends. Caveats: no public GitHub Actions CI run; generated proof steps still require Lean 4 kernel checking.",
+  },
 ];
 
 /**
