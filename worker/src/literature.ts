@@ -1943,6 +1943,170 @@ export const FORMAL_PROOF_ACCELERATORS: readonly FormalProofAccelerator[] = [
     description:
       "VS Code extension for Lean 4 and Mathlib proof authoring (commit 91290eacaf13, Dec 28, 2026, Apache-2.0) supporting mechanical proof step completion, selected Lean error explanation, and Mathlib theorem lookup with bilingual zh/en UI and multi-provider/Codex backends. Caveats: no public GitHub Actions CI run; generated proof steps still require Lean 4 kernel checking.",
   },
+  {
+    slug: "verus-lang/verus",
+    url: "https://github.com/verus-lang/verus",
+    license: "MIT",
+    tag: "Rust + SMT",
+    kicker: "SMT-Backed Formal Verification for Low-Level Rust Systems Code",
+    description:
+      "SMT-backed formal verification tool for low-level Rust systems code (MIT, 4.5k+ stars) enabling engineers to write specifications and proofs directly in Rust and discharge proof obligations via Z3 without sacrificing systems-level performance or ownership checking.",
+  },
+  {
+    slug: "constantterm/gln",
+    url: "https://github.com/constantterm/gln",
+    license: "Apache-2.0",
+    tag: "Under Audit",
+    kicker: "18.2M-Line Lean 4 & Mathlib Formalization Targeting Langlands & GRH",
+    description:
+      "Dec 29, 2026 18.2M-line Lean 4 / Mathlib formalization targeting Langlands functoriality and the Generalized Riemann Hypothesis (Apache-2.0, 2.3k+ stars). Caveats: under independent community audit; independent mathematician audit of the formal definitions, statement semantics, and proof closure is still ongoing, and neither GRH nor Langlands is peer-reviewed proved.",
+  },
+  {
+    slug: "SRI-CSL/yices2",
+    url: "https://github.com/SRI-CSL/yices2",
+    license: "BSD-3-Clause",
+    tag: "SMT Solver",
+    kicker: "SRI Yices 2 High-Performance SMT Solver",
+    description:
+      "High-performance SMT solver developed by SRI Computer Science Laboratory (BSD-3-Clause) deciding formulas across linear/nonlinear arithmetic, bitvectors, uninterpreted functions, and arrays, widely used as a backend for formal verification and proof discharge.",
+  },
+  {
+    slug: "leanprover-community/batteries",
+    url: "https://github.com/leanprover-community/batteries",
+    license: "Apache-2.0",
+    tag: "Lean 4 Stdlib+",
+    kicker: "Official Extended Standard Library for Lean 4",
+    description:
+      "Official community-maintained extended standard library for Lean 4 (Apache-2.0) providing foundational data structures, algorithms, tactics, and core lemmas shared beneath Mathlib and standalone Lean 4 verification projects.",
+  },
+  {
+    slug: "Verified-zkEVM/ArkLib",
+    url: "https://github.com/Verified-zkEVM/ArkLib",
+    license: "Apache-2.0",
+    tag: "ZK + Lean 4",
+    kicker: "Formally Verified Arguments of Knowledge & IOPs in Lean 4",
+    description:
+      "Lean 4 library for formally verified Arguments of Knowledge, Interactive Oracle Proofs (IOPs), and cryptographic proof-system primitives (Apache-2.0) supporting machine-checked soundness and completeness proofs for zkEVM and SNARK protocols.",
+  },
+  {
+    slug: "midspiral/LemmaScript",
+    url: "https://github.com/midspiral/LemmaScript",
+    license: "MIT",
+    tag: "TS Prover",
+    kicker: "Formal Verification Toolchain & Contract Prover for TypeScript",
+    description:
+      "Formal verification toolchain and contract prover for TypeScript (MIT) checking preconditions, postconditions, and invariants statically over TypeScript codebases. Caveats: covers the supported TypeScript language and contract subset; runtime FFI boundaries remain outside the static model.",
+  },
+  {
+    slug: "lean-dojo/TorchLean",
+    url: "https://github.com/lean-dojo/TorchLean",
+    license: "MIT",
+    tag: "Neural Net Verification",
+    kicker: "Lean 4 Framework for Neural-Network Specification & Formal Verification",
+    description:
+      "Lean 4 framework from LeanDojo (MIT) for specifying and formally verifying neural-network architectures, numerical properties, and robustness bounds inside the Lean 4 proof assistant.",
+  },
+  {
+    slug: "1337isnot1337/solved-conjectures",
+    url: "https://github.com/1337isnot1337/solved-conjectures",
+    license: "MIT",
+    tag: "Lean 4 Conjectures",
+    kicker: "Lean 4 Formalizations of Solved Mathematical Conjectures",
+    description:
+      "Collection of Lean 4 formalizations of solved mathematical conjectures (MIT). Caveats: inspect per-theorem axiom dependencies and independent statement-semantics audits before relying on individual formalizations.",
+  },
+  {
+    slug: "theorem-labs/oss-verify-proofs",
+    url: "https://github.com/theorem-labs/oss-verify-proofs",
+    license: "MIT",
+    tag: "Rocq + RISC-V",
+    kicker: "Machine-Checked Rocq Proofs for OSS-Fuzz Targets on RISC-V",
+    description:
+      "Machine-checked Rocq proofs verifying open-source OSS-Fuzz targets compiled to RISC-V (MIT), providing end-to-end binary-level safety and functional correctness guarantees for real-world C/C++ libraries.",
+  },
+  {
+    slug: "theorem-labs/oss-verify",
+    url: "https://github.com/theorem-labs/oss-verify",
+    license: "Apache-2.0",
+    tag: "OSS-Fuzz + Rocq",
+    kicker: "Enrollment & Verification Harness for Formally Verifying OSS-Fuzz Targets in Rocq",
+    description:
+      "Enrollment, build, and verification harness (Apache-2.0) for onboarding OSS-Fuzz projects into machine-checked Rocq formal verification pipelines targeting RISC-V binaries.",
+  },
+  {
+    slug: "keplertech/kepler-formal",
+    url: "https://github.com/keplertech/kepler-formal",
+    license: "Apache-2.0",
+    tag: "RTL Verification",
+    kicker: "Open-Source Formal Property Verification & Equivalence Checking for Chip/RTL",
+    description:
+      "Open-source formal property verification and equivalence checking suite for chip and RTL hardware design (Apache-2.0), enabling automated checking of hardware invariants and synthesis equivalence.",
+  },
+  {
+    slug: "plclub/hs-to-rocq",
+    url: "https://github.com/plclub/hs-to-rocq",
+    license: "MIT",
+    tag: "Haskell -> Rocq",
+    kicker: "Translate Haskell Source into Rocq for Machine-Checked Proofs",
+    description:
+      "Translator from Penn PLClub (MIT) converting real-world Haskell source code into Rocq (formerly Coq) definitions so developers can prove machine-checked functional correctness properties over existing Haskell libraries.",
+  },
+  {
+    slug: "formalsec/smtml",
+    url: "https://github.com/formalsec/smtml",
+    license: "MIT",
+    tag: "OCaml + SMT",
+    kicker: "Multi-Backend SMT Solver Frontend for OCaml",
+    description:
+      "Multi-backend SMT solver frontend for OCaml (MIT) providing a unified typed AST, simplification pass, and solver interface across Z3, Bitwuzla, Colibri2, and other SMT backends for symbolic execution and formal analysis.",
+  },
+  {
+    slug: "theorem-labs/rocq-linux-process-semantics",
+    url: "https://github.com/theorem-labs/rocq-linux-process-semantics",
+    license: "MIT",
+    tag: "Linux + RISC-V",
+    kicker: "Machine-Checked Rocq Semantics of a Linux Process Executing RISC-V",
+    description:
+      "Machine-checked Rocq formal semantics of a Linux user-space process executing RISC-V machine code (MIT), modeling memory, ELF loading, and system-call boundaries for binary-level verification.",
+  },
+  {
+    slug: "MetaRocq/Rocq4All",
+    url: "https://github.com/MetaRocq/Rocq4All",
+    license: "MIT",
+    tag: "Verified Type Checker",
+    kicker: "Sound & Complete Type Checker for Lean & Rocq Verified Inside Rocq",
+    description:
+      "Sound and complete type checker for both Lean and Rocq formally verified inside Rocq (MIT) by the MetaRocq ecosystem, strengthening cross-prover kernel trust and independent proof checking.",
+  },
+  {
+    slug: "google-deepmind/formal-papers-2024",
+    url: "https://github.com/google-deepmind/formal-papers-2024",
+    live_url: "https://google-deepmind.github.io/formal-papers/",
+    license: "Apache-2.0",
+    tag: "PaperLib 2024",
+    kicker: "DeepMind PaperLib Lean 4 Formalizations of 2024 Papers",
+    description:
+      "Standalone Lean 4 formalizations of 2024 mathematics and computer science papers (Apache-2.0) built on Google DeepMind's shared PaperLib library. Not an officially supported Google product.",
+  },
+  {
+    slug: "google-deepmind/formal-papers-2025",
+    url: "https://github.com/google-deepmind/formal-papers-2025",
+    live_url: "https://google-deepmind.github.io/formal-papers/",
+    license: "Apache-2.0",
+    tag: "PaperLib 2025",
+    kicker: "DeepMind PaperLib Lean 4 Formalizations of 2025 Papers",
+    description:
+      "Standalone Lean 4 formalizations of 2025 mathematics and computer science papers (Apache-2.0) built on Google DeepMind's shared PaperLib library. Not an officially supported Google product.",
+  },
+  {
+    slug: "ANRGUSC/proof-rosetta",
+    url: "https://github.com/ANRGUSC/proof-rosetta",
+    license: "BSD-3-Clause",
+    tag: "Proof Explorer Skill",
+    kicker: "Agent Skill for Source-Linked Lean Proof Explorers & Dashboards",
+    description:
+      "Agent skill from USC ANRG (BSD-3-Clause) for generating source-linked Lean proof explorers and verification progress dashboards that map mathematical prose directly to Lean declarations.",
+  },
 ];
 
 /**

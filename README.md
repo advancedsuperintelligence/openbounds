@@ -120,6 +120,24 @@ OpenBounds tracks primary-source verified Lean 4 breakthroughs, multi-kernel pro
   - [`zianyan233/lean-proof-audit`](https://github.com/zianyan233/lean-proof-audit) (`Apache-2.0`, commit `b47980bcfae1`, Dec 29, 2026): Structural compatibility and axiom/declaration diff guard for built Lean 4 modules (public `CI` `#52445610814` passing).
   - [`Litenova-Solutions/LiteVerify`](https://github.com/Litenova-Solutions/LiteVerify) (`MIT`, [litenova.solutions/LiteVerify](https://www.litenova.solutions/LiteVerify), commit `a87e8a289725`, Dec 28, 2026): Zero-reflection NativeAOT verification framework, deterministic simulation runner, and SMT theorem prover for .NET 11 (public `CI` `#52370805587` passing).
   - [`loading-R/lean-proof-assistant`](https://github.com/loading-R/lean-proof-assistant) (`Apache-2.0`, commit `91290eacaf13`, Dec 28, 2026): VS Code Lean 4 and Mathlib proof assistant with error explanation and theorem lookup (no public CI).
+  - [`verus-lang/verus`](https://github.com/verus-lang/verus) (`MIT`): SMT-backed formal verification tool for low-level Rust systems code.
+  - [`constantterm/gln`](https://github.com/constantterm/gln) (`Apache-2.0`, Dec 29, 2026): 18.2M-line Lean 4 / Mathlib formalization targeting Langlands and GRH (under independent community audit; independent mathematician audit of formal definitions is still ongoing; not peer-reviewed proved).
+  - [`SRI-CSL/yices2`](https://github.com/SRI-CSL/yices2) (`BSD-3-Clause`): SRI Yices 2 high-performance SMT solver.
+  - [`leanprover-community/batteries`](https://github.com/leanprover-community/batteries) (`Apache-2.0`): Official extended standard library for Lean 4.
+  - [`Verified-zkEVM/ArkLib`](https://github.com/Verified-zkEVM/ArkLib) (`Apache-2.0`): Formally verified Arguments of Knowledge and IOPs in Lean 4.
+  - [`midspiral/LemmaScript`](https://github.com/midspiral/LemmaScript) (`MIT`): Formal verification toolchain and contract prover for TypeScript.
+  - [`lean-dojo/TorchLean`](https://github.com/lean-dojo/TorchLean) (`MIT`): Lean 4 framework for neural-network specification and formal verification.
+  - [`1337isnot1337/solved-conjectures`](https://github.com/1337isnot1337/solved-conjectures) (`MIT`): Lean 4 formalizations of solved mathematical conjectures.
+  - [`theorem-labs/oss-verify-proofs`](https://github.com/theorem-labs/oss-verify-proofs) (`MIT`): Machine-checked Rocq proofs for OSS-Fuzz targets compiled to RISC-V.
+  - [`theorem-labs/oss-verify`](https://github.com/theorem-labs/oss-verify) (`Apache-2.0`): Enrollment and verification harness for formally verifying OSS-Fuzz targets in Rocq.
+  - [`keplertech/kepler-formal`](https://github.com/keplertech/kepler-formal) (`Apache-2.0`): Open-source formal property verification and equivalence checking for chip/RTL design.
+  - [`plclub/hs-to-rocq`](https://github.com/plclub/hs-to-rocq) (`MIT`): Translates Haskell source into Rocq for machine-checked correctness proofs.
+  - [`formalsec/smtml`](https://github.com/formalsec/smtml) (`MIT`): Multi-backend SMT solver frontend for OCaml.
+  - [`theorem-labs/rocq-linux-process-semantics`](https://github.com/theorem-labs/rocq-linux-process-semantics) (`MIT`): Machine-checked Rocq semantics of a Linux process executing RISC-V.
+  - [`MetaRocq/Rocq4All`](https://github.com/MetaRocq/Rocq4All) (`MIT`): Sound and complete type checker for both Lean and Rocq formally verified inside Rocq.
+  - [`google-deepmind/formal-papers-2024`](https://github.com/google-deepmind/formal-papers-2024) (`Apache-2.0`, [formal-papers](https://google-deepmind.github.io/formal-papers/)): Standalone DeepMind PaperLib-backed Lean 4 formalizations of 2024 papers.
+  - [`google-deepmind/formal-papers-2025`](https://github.com/google-deepmind/formal-papers-2025) (`Apache-2.0`, [formal-papers](https://google-deepmind.github.io/formal-papers/)): Standalone DeepMind PaperLib-backed Lean 4 formalizations of 2025 papers.
+  - [`ANRGUSC/proof-rosetta`](https://github.com/ANRGUSC/proof-rosetta) (`BSD-3-Clause`): Agent skill for source-linked Lean proof explorers and progress dashboards.
 - **Companion Frontiers & Scientific Discovery Benchmarks:**
   - [Left to Solve](https://lefttosolve.com) & [Left to Solve Physics Catalogue](https://lefttosolve.com/physics) (`lean` proof and `certified` computation verification contracts).
   - [Science's Last Exam](https://sciences-last-exam.org): End-to-end scientific discovery benchmark across six scientific capabilities and full-loop real-world research assessment.

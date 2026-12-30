@@ -416,8 +416,27 @@ class PrelaunchGatesTests(unittest.TestCase):
             "zianyan233/lean-proof-audit": "Apache-2.0",
             "Litenova-Solutions/LiteVerify": "MIT",
             "loading-R/lean-proof-assistant": "Apache-2.0",
+            "verus-lang/verus": "MIT",
+            "constantterm/gln": "Apache-2.0",
+            "SRI-CSL/yices2": "BSD-3-Clause",
+            "leanprover-community/batteries": "Apache-2.0",
+            "Verified-zkEVM/ArkLib": "Apache-2.0",
+            "midspiral/LemmaScript": "MIT",
+            "lean-dojo/TorchLean": "MIT",
+            "1337isnot1337/solved-conjectures": "MIT",
+            "theorem-labs/oss-verify-proofs": "MIT",
+            "theorem-labs/oss-verify": "Apache-2.0",
+            "keplertech/kepler-formal": "Apache-2.0",
+            "plclub/hs-to-rocq": "MIT",
+            "formalsec/smtml": "MIT",
+            "theorem-labs/rocq-linux-process-semantics": "MIT",
+            "MetaRocq/Rocq4All": "MIT",
+            "google-deepmind/formal-papers-2024": "Apache-2.0",
+            "google-deepmind/formal-papers-2025": "Apache-2.0",
+            "ANRGUSC/proof-rosetta": "BSD-3-Clause",
         }
         acc_by_slug = {a["slug"]: a for a in res["accelerators"]}
+        self.assertEqual(len(res["accelerators"]), 87)
         for slug, lic in expected_repos.items():
             self.assertIn(slug, acc_by_slug)
             self.assertEqual(acc_by_slug[slug]["license"], lic, slug)
@@ -495,6 +514,16 @@ class PrelaunchGatesTests(unittest.TestCase):
             acc_by_slug["Litenova-Solutions/LiteVerify"]["live_url"],
             "https://www.litenova.solutions/LiteVerify",
         )
+        self.assertEqual(
+            acc_by_slug["google-deepmind/formal-papers-2024"]["live_url"],
+            "https://google-deepmind.github.io/formal-papers/",
+        )
+        self.assertEqual(
+            acc_by_slug["google-deepmind/formal-papers-2025"]["live_url"],
+            "https://google-deepmind.github.io/formal-papers/",
+        )
+        self.assertIn("independent", acc_by_slug["constantterm/gln"]["description"].lower())
+        self.assertIn("audit", acc_by_slug["constantterm/gln"]["description"].lower())
 
         llms_txt = res["llmsTxt"]
         for needle in (
@@ -585,6 +614,24 @@ class PrelaunchGatesTests(unittest.TestCase):
             "https://github.com/Litenova-Solutions/LiteVerify",
             "https://www.litenova.solutions/LiteVerify",
             "https://github.com/loading-R/lean-proof-assistant",
+            "https://github.com/verus-lang/verus",
+            "https://github.com/constantterm/gln",
+            "https://github.com/SRI-CSL/yices2",
+            "https://github.com/leanprover-community/batteries",
+            "https://github.com/Verified-zkEVM/ArkLib",
+            "https://github.com/midspiral/LemmaScript",
+            "https://github.com/lean-dojo/TorchLean",
+            "https://github.com/1337isnot1337/solved-conjectures",
+            "https://github.com/theorem-labs/oss-verify-proofs",
+            "https://github.com/theorem-labs/oss-verify",
+            "https://github.com/keplertech/kepler-formal",
+            "https://github.com/plclub/hs-to-rocq",
+            "https://github.com/formalsec/smtml",
+            "https://github.com/theorem-labs/rocq-linux-process-semantics",
+            "https://github.com/MetaRocq/Rocq4All",
+            "https://github.com/google-deepmind/formal-papers-2024",
+            "https://github.com/google-deepmind/formal-papers-2025",
+            "https://github.com/ANRGUSC/proof-rosetta",
             "https://openbind.uk/",
             "https://huggingface.co/spaces/openadmet/openbind-blind-challenge-1",
             "Common Verifier Traps -> Exact Fix",
