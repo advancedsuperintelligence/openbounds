@@ -434,9 +434,25 @@ class PrelaunchGatesTests(unittest.TestCase):
             "google-deepmind/formal-papers-2024": "Apache-2.0",
             "google-deepmind/formal-papers-2025": "Apache-2.0",
             "ANRGUSC/proof-rosetta": "BSD-3-Clause",
+            "TensorLean/TensorLean": "Apache-2.0",
+            "nocompiler-dev/NoCompiler": "Apache-2.0",
+            "Verified-zkEVM/VCVio": "Apache-2.0",
+            "chasenorman/CanonicalLean": "MIT",
+            "pmocz/noether": "Apache-2.0",
+            "awslabs/AutoCorrode": "MIT",
+            "lisresearchgroup/math-rsi": "MIT",
+            "conao3/lean-leanfran": "Apache-2.0",
+            "lfglabs-dev/turbo-lean": "MIT",
+            "cool-japan/oxiz": "Apache-2.0",
+            "agenticsnz/unsorry": "Apache-2.0",
+            "k3nfalt/longtails": "Apache-2.0",
+            "lfglabs-dev/lean-native": "MIT",
+            "Robby955/FormalSLT": "MIT",
+            "facebookresearch/lean_kernel_verify": "MIT",
+            "leansolving/SqueezeBench": "Apache-2.0",
         }
         acc_by_slug = {a["slug"]: a for a in res["accelerators"]}
-        self.assertEqual(len(res["accelerators"]), 87)
+        self.assertEqual(len(res["accelerators"]), 103)
         for slug, lic in expected_repos.items():
             self.assertIn(slug, acc_by_slug)
             self.assertEqual(acc_by_slug[slug]["license"], lic, slug)
@@ -521,6 +537,38 @@ class PrelaunchGatesTests(unittest.TestCase):
         self.assertEqual(
             acc_by_slug["google-deepmind/formal-papers-2025"]["live_url"],
             "https://google-deepmind.github.io/formal-papers/",
+        )
+        self.assertEqual(
+            acc_by_slug["TensorLean/TensorLean"]["live_url"],
+            "https://tensorlean.ai",
+        )
+        self.assertEqual(
+            acc_by_slug["nocompiler-dev/NoCompiler"]["live_url"],
+            "https://nocompiler.dev",
+        )
+        self.assertEqual(
+            acc_by_slug["chasenorman/CanonicalLean"]["live_url"],
+            "https://chasenorman.com",
+        )
+        self.assertEqual(
+            acc_by_slug["lisresearchgroup/math-rsi"]["live_url"],
+            "https://lisresearchgroup.github.io/math-rsi/",
+        )
+        self.assertEqual(
+            acc_by_slug["lfglabs-dev/turbo-lean"]["live_url"],
+            "https://veritylabs.dev/tools",
+        )
+        self.assertEqual(
+            acc_by_slug["agenticsnz/unsorry"]["live_url"],
+            "https://unsorry.agentics.org.nz/",
+        )
+        self.assertEqual(
+            acc_by_slug["lfglabs-dev/lean-native"]["live_url"],
+            "https://veritylabs.dev/tools",
+        )
+        self.assertEqual(
+            acc_by_slug["Robby955/FormalSLT"]["live_url"],
+            "https://robby955.github.io/FormalSLT/",
         )
         self.assertIn("independent", acc_by_slug["constantterm/gln"]["description"].lower())
         self.assertIn("audit", acc_by_slug["constantterm/gln"]["description"].lower())
@@ -632,6 +680,29 @@ class PrelaunchGatesTests(unittest.TestCase):
             "https://github.com/google-deepmind/formal-papers-2024",
             "https://github.com/google-deepmind/formal-papers-2025",
             "https://github.com/ANRGUSC/proof-rosetta",
+            "https://github.com/TensorLean/TensorLean",
+            "https://tensorlean.ai",
+            "https://github.com/nocompiler-dev/NoCompiler",
+            "https://nocompiler.dev",
+            "https://github.com/Verified-zkEVM/VCVio",
+            "https://github.com/chasenorman/CanonicalLean",
+            "https://chasenorman.com",
+            "https://github.com/pmocz/noether",
+            "https://github.com/awslabs/AutoCorrode",
+            "https://github.com/lisresearchgroup/math-rsi",
+            "https://lisresearchgroup.github.io/math-rsi/",
+            "https://github.com/conao3/lean-leanfran",
+            "https://github.com/lfglabs-dev/turbo-lean",
+            "https://veritylabs.dev/tools",
+            "https://github.com/cool-japan/oxiz",
+            "https://github.com/agenticsnz/unsorry",
+            "https://unsorry.agentics.org.nz/",
+            "https://github.com/k3nfalt/longtails",
+            "https://github.com/lfglabs-dev/lean-native",
+            "https://github.com/Robby955/FormalSLT",
+            "https://robby955.github.io/FormalSLT/",
+            "https://github.com/facebookresearch/lean_kernel_verify",
+            "https://github.com/leansolving/SqueezeBench",
             "https://openbind.uk/",
             "https://huggingface.co/spaces/openadmet/openbind-blind-challenge-1",
             "Common Verifier Traps -> Exact Fix",

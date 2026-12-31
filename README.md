@@ -138,6 +138,22 @@ OpenBounds tracks primary-source verified Lean 4 breakthroughs, multi-kernel pro
   - [`google-deepmind/formal-papers-2024`](https://github.com/google-deepmind/formal-papers-2024) (`Apache-2.0`, [formal-papers](https://google-deepmind.github.io/formal-papers/)): Standalone DeepMind PaperLib-backed Lean 4 formalizations of 2024 papers.
   - [`google-deepmind/formal-papers-2025`](https://github.com/google-deepmind/formal-papers-2025) (`Apache-2.0`, [formal-papers](https://google-deepmind.github.io/formal-papers/)): Standalone DeepMind PaperLib-backed Lean 4 formalizations of 2025 papers.
   - [`ANRGUSC/proof-rosetta`](https://github.com/ANRGUSC/proof-rosetta) (`BSD-3-Clause`): Agent skill for source-linked Lean proof explorers and progress dashboards.
+  - [`TensorLean/TensorLean`](https://github.com/TensorLean/TensorLean) (`Apache-2.0`, [tensorlean.ai](https://tensorlean.ai)): Lean 4 formal verification for PTX GPU kernels.
+  - [`nocompiler-dev/NoCompiler`](https://github.com/nocompiler-dev/NoCompiler) (`Apache-2.0`, [nocompiler.dev](https://nocompiler.dev)): AI binary optimization with Lean 4 equivalence proofs.
+  - [`Verified-zkEVM/VCVio`](https://github.com/Verified-zkEVM/VCVio) (`Apache-2.0`): Lean 4 cryptographic proofs and probabilistic computation bounds.
+  - [`chasenorman/CanonicalLean`](https://github.com/chasenorman/CanonicalLean) (`MIT`, [chasenorman.com](https://chasenorman.com)): Lean 4 tactic for Canonical automated term search.
+  - [`pmocz/noether`](https://github.com/pmocz/noether) (`Apache-2.0`): Proves mathematical statements about Python/JAX code in Lean 4.
+  - [`awslabs/AutoCorrode`](https://github.com/awslabs/AutoCorrode) (`MIT`): AWS Labs formal verification infrastructure for Isabelle/HOL.
+  - [`lisresearchgroup/math-rsi`](https://github.com/lisresearchgroup/math-rsi) (`MIT`, [math-rsi](https://lisresearchgroup.github.io/math-rsi/)): Self-improving mathematical discovery harness with Lean 4 and DRAT proofs.
+  - [`conao3/lean-leanfran`](https://github.com/conao3/lean-leanfran) (`Apache-2.0`): Embeds Lean 4 proofs across Rust/Python/TS/Go/C/Zig/C++ and FFI boundaries.
+  - [`lfglabs-dev/turbo-lean`](https://github.com/lfglabs-dev/turbo-lean) (`MIT`, [veritylabs.dev/tools](https://veritylabs.dev/tools)): Content-addressed incremental verifier, parallel Lake orchestrator, and Zygote MCP daemon for Lean 4.
+  - [`cool-japan/oxiz`](https://github.com/cool-japan/oxiz) (`Apache-2.0`): Pure-Rust SMT solver reimplementing Z3 with zero C/C++ FFI.
+  - [`agenticsnz/unsorry`](https://github.com/agenticsnz/unsorry) (`Apache-2.0`, [unsorry.agentics.org.nz](https://unsorry.agentics.org.nz/)): Distributed autonomous LLM theorem proving in Lean 4 with kernel gate and zero sorry.
+  - [`k3nfalt/longtails`](https://github.com/k3nfalt/longtails) (`Apache-2.0`): Lean 4 automated optimization research with verified convergence and oracle complexity bounds.
+  - [`lfglabs-dev/lean-native`](https://github.com/lfglabs-dev/lean-native) (`MIT`, [veritylabs.dev/tools](https://veritylabs.dev/tools)): Formally verified optimizing compiler backend for Lean 4.
+  - [`Robby955/FormalSLT`](https://github.com/Robby955/FormalSLT) (`MIT`, [FormalSLT](https://robby955.github.io/FormalSLT/)): Machine-checked statistical learning theory bounds in Lean 4.
+  - [`facebookresearch/lean_kernel_verify`](https://github.com/facebookresearch/lean_kernel_verify) (`MIT`): Meta FAIR mechanical Lean 4 verifier for GPU PTX kernels.
+  - [`leansolving/SqueezeBench`](https://github.com/leansolving/SqueezeBench) (`Apache-2.0`): Lean 4-verified bounds benchmark for extremal combinatorics.
 - **Companion Frontiers & Scientific Discovery Benchmarks:**
   - [Left to Solve](https://lefttosolve.com) & [Left to Solve Physics Catalogue](https://lefttosolve.com/physics) (`lean` proof and `certified` computation verification contracts).
   - [Science's Last Exam](https://sciences-last-exam.org): End-to-end scientific discovery benchmark across six scientific capabilities and full-loop real-world research assessment.

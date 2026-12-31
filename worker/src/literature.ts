@@ -2107,6 +2107,158 @@ export const FORMAL_PROOF_ACCELERATORS: readonly FormalProofAccelerator[] = [
     description:
       "Agent skill from USC ANRG (BSD-3-Clause) for generating source-linked Lean proof explorers and verification progress dashboards that map mathematical prose directly to Lean declarations.",
   },
+  {
+    slug: "TensorLean/TensorLean",
+    url: "https://github.com/TensorLean/TensorLean",
+    live_url: "https://tensorlean.ai",
+    license: "Apache-2.0",
+    tag: "PTX + Lean 4",
+    kicker: "Lean 4 Formal Verification for PTX GPU Kernels",
+    description:
+      "Lean 4 formal verification framework for NVIDIA PTX GPU kernels (Apache-2.0, tensorlean.ai), enabling machine-checked correctness proofs for high-performance tensor and GPU compute kernels.",
+  },
+  {
+    slug: "nocompiler-dev/NoCompiler",
+    url: "https://github.com/nocompiler-dev/NoCompiler",
+    live_url: "https://nocompiler.dev",
+    license: "Apache-2.0",
+    tag: "Binary Proofs",
+    kicker: "AI Binary Optimization with Lean 4 Equivalence Proofs",
+    description:
+      "AI-driven binary optimization toolchain (Apache-2.0, nocompiler.dev) that pairs aggressive low-level code optimization with machine-checked Lean 4 semantic equivalence proofs.",
+  },
+  {
+    slug: "Verified-zkEVM/VCVio",
+    url: "https://github.com/Verified-zkEVM/VCVio",
+    license: "Apache-2.0",
+    tag: "Crypto + Lean 4",
+    kicker: "Lean 4 Cryptographic Proofs & Probabilistic Computation Bounds",
+    description:
+      "Lean 4 library for game-based cryptographic security proofs and probabilistic oracle computation bounds (Apache-2.0), providing reusable abstractions for verifying concrete security reductions.",
+  },
+  {
+    slug: "chasenorman/CanonicalLean",
+    url: "https://github.com/chasenorman/CanonicalLean",
+    live_url: "https://chasenorman.com",
+    license: "MIT",
+    tag: "Term Search Tactic",
+    kicker: "Lean 4 Tactic for Canonical Automated Term Search",
+    description:
+      "Lean 4 tactic integrating the Canonical automated type-inhabitation and term-search prover (MIT, chasenorman.com) to discharge dependent-type proof obligations automatically inside Lean.",
+  },
+  {
+    slug: "pmocz/noether",
+    url: "https://github.com/pmocz/noether",
+    license: "Apache-2.0",
+    tag: "Python/JAX -> Lean",
+    kicker: "Prove Mathematical Statements About Python/JAX Code in Lean 4",
+    description:
+      "Formal verification bridge (Apache-2.0) that translates scientific Python and JAX code into Lean 4 so researchers can prove mathematical properties and invariants directly over numerical routines.",
+  },
+  {
+    slug: "awslabs/AutoCorrode",
+    url: "https://github.com/awslabs/AutoCorrode",
+    license: "MIT",
+    tag: "Isabelle/HOL",
+    kicker: "AWS Labs Formal Verification Infrastructure for Isabelle/HOL",
+    description:
+      "Formal verification infrastructure from AWS Labs (MIT) supporting automated proof engineering and systems verification workflows in Isabelle/HOL.",
+  },
+  {
+    slug: "lisresearchgroup/math-rsi",
+    url: "https://github.com/lisresearchgroup/math-rsi",
+    live_url: "https://lisresearchgroup.github.io/math-rsi/",
+    license: "MIT",
+    tag: "Lean 4 + DRAT",
+    kicker: "Self-Improving Mathematical Discovery Harness with Lean 4 & DRAT Proofs",
+    description:
+      "Self-improving mathematical discovery harness (MIT, lisresearchgroup.github.io/math-rsi/) combining automated conjecture/proof iteration with machine-checked Lean 4 and SAT DRAT proof verification.",
+  },
+  {
+    slug: "conao3/lean-leanfran",
+    url: "https://github.com/conao3/lean-leanfran",
+    license: "Apache-2.0",
+    tag: "Multi-Lang FFI",
+    kicker: "Embed Lean 4 Proofs Across Rust, Python, TS, Go, C, Zig & C++ FFI",
+    description:
+      "Multi-language verification bridge (Apache-2.0) embedding Lean 4 specifications and proofs across Rust, Python, TypeScript, Go, C, Zig, and C++ codebases and FFI boundaries.",
+  },
+  {
+    slug: "lfglabs-dev/turbo-lean",
+    url: "https://github.com/lfglabs-dev/turbo-lean",
+    live_url: "https://veritylabs.dev/tools",
+    license: "MIT",
+    tag: "Fast Lake + MCP",
+    kicker: "Content-Addressed Incremental Verifier, Parallel Lake & Zygote MCP Daemon",
+    description:
+      "High-throughput Lean 4 build and verification accelerator (MIT, veritylabs.dev/tools) combining a content-addressed incremental verifier, parallel Lake orchestrator, and Zygote MCP daemon.",
+  },
+  {
+    slug: "cool-japan/oxiz",
+    url: "https://github.com/cool-japan/oxiz",
+    license: "Apache-2.0",
+    tag: "Pure-Rust SMT",
+    kicker: "Pure-Rust SMT Solver Reimplementing Z3 with Zero C/C++ FFI",
+    description:
+      "Pure-Rust SMT solver (Apache-2.0) reimplementing core Z3 decision procedures with zero C/C++ FFI for memory-safe, portable integration into Rust verification tools and proof assistants.",
+  },
+  {
+    slug: "agenticsnz/unsorry",
+    url: "https://github.com/agenticsnz/unsorry",
+    live_url: "https://unsorry.agentics.org.nz/",
+    license: "Apache-2.0",
+    tag: "Zero-Sorry Agents",
+    kicker: "Distributed Autonomous LLM Theorem Proving in Lean 4 with Kernel Gate",
+    description:
+      "Distributed autonomous LLM theorem-proving orchestrator for Lean 4 (Apache-2.0, unsorry.agentics.org.nz/) enforcing a strict Lean kernel gate and zero-sorry acceptance across proof search workers.",
+  },
+  {
+    slug: "k3nfalt/longtails",
+    url: "https://github.com/k3nfalt/longtails",
+    license: "Apache-2.0",
+    tag: "Optimization Bounds",
+    kicker: "Lean 4 Automated Optimization Research with Verified Convergence Bounds",
+    description:
+      "Lean 4 formalization and automated optimization research repository (Apache-2.0) establishing machine-checked convergence rates and oracle complexity bounds.",
+  },
+  {
+    slug: "lfglabs-dev/lean-native",
+    url: "https://github.com/lfglabs-dev/lean-native",
+    live_url: "https://veritylabs.dev/tools",
+    license: "MIT",
+    tag: "Verified Backend",
+    kicker: "Formally Verified Optimizing Compiler Backend for Lean 4",
+    description:
+      "Formally verified optimizing compiler backend for Lean 4 (MIT, veritylabs.dev/tools) targeting native code generation with machine-checked compilation correctness.",
+  },
+  {
+    slug: "Robby955/FormalSLT",
+    url: "https://github.com/Robby955/FormalSLT",
+    live_url: "https://robby955.github.io/FormalSLT/",
+    license: "MIT",
+    tag: "SLT Bounds (Lean)",
+    kicker: "Machine-Checked Statistical Learning Theory Bounds in Lean 4",
+    description:
+      "Lean 4 formalization of statistical learning theory (MIT, robby955.github.io/FormalSLT/) providing machine-checked generalization, concentration, and sample-complexity bounds.",
+  },
+  {
+    slug: "facebookresearch/lean_kernel_verify",
+    url: "https://github.com/facebookresearch/lean_kernel_verify",
+    license: "MIT",
+    tag: "Meta FAIR PTX",
+    kicker: "Meta FAIR Mechanical Lean 4 Verifier for GPU PTX Kernels",
+    description:
+      "Meta FAIR mechanical Lean 4 verification harness for GPU PTX kernels (MIT), checking functional equivalence and low-level kernel invariants inside Lean 4.",
+  },
+  {
+    slug: "leansolving/SqueezeBench",
+    url: "https://github.com/leansolving/SqueezeBench",
+    license: "Apache-2.0",
+    tag: "Combinatorics Bounds",
+    kicker: "Lean 4-Verified Bounds Benchmark for Extremal Combinatorics",
+    description:
+      "Lean 4-verified bounds benchmark for extremal combinatorics (Apache-2.0) evaluating AI provers and formalization pipelines on tightening machine-checked combinatorial inequalities.",
+  },
 ];
 
 /**
