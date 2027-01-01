@@ -154,6 +154,21 @@ OpenBounds tracks primary-source verified Lean 4 breakthroughs, multi-kernel pro
   - [`Robby955/FormalSLT`](https://github.com/Robby955/FormalSLT) (`MIT`, [FormalSLT](https://robby955.github.io/FormalSLT/)): Machine-checked statistical learning theory bounds in Lean 4.
   - [`facebookresearch/lean_kernel_verify`](https://github.com/facebookresearch/lean_kernel_verify) (`MIT`): Meta FAIR mechanical Lean 4 verifier for GPU PTX kernels.
   - [`leansolving/SqueezeBench`](https://github.com/leansolving/SqueezeBench) (`Apache-2.0`): Lean 4-verified bounds benchmark for extremal combinatorics.
+  - [`model-checking/kani`](https://github.com/model-checking/kani) (`Apache-2.0`): Bit-precise bounded model checker for Rust programs.
+  - [`FStarLang/FStar`](https://github.com/FStarLang/FStar) (`Apache-2.0`): Proof-oriented language combining dependent types and SMT verification.
+  - [`ImperialCollegeLondon/FLT`](https://github.com/ImperialCollegeLondon/FLT) (`Apache-2.0`): Collaborative Lean 4 formalization of Fermat's Last Theorem driving blueprint workflows.
+  - [`egraphs-good/egglog`](https://github.com/egraphs-good/egglog) (`MIT`): Unifies e-graphs and Datalog for equality saturation and proof-producing optimization.
+  - [`leanprover-community/aesop`](https://github.com/leanprover-community/aesop) (`Apache-2.0`): Extensible white-box best-first proof search tactic for Lean 4.
+  - [`FormalizedFormalLogic/Foundation`](https://github.com/FormalizedFormalLogic/Foundation) (`Apache-2.0`): Lean 4 formalization of mathematical logic and provability logic.
+  - [`dwrensha/compfiles`](https://github.com/dwrensha/compfiles) (`Apache-2.0`): Curated Lean 4 catalog of competition/Olympiad math problems with verified solutions.
+  - [`Verilean/sparkle`](https://github.com/Verilean/sparkle) (`Apache-2.0`): Type-safe formally verifiable HDL compiler written in Lean 4.
+  - [`philzook58/knuckledragger`](https://github.com/philzook58/knuckledragger) (`MIT`): Low-ceremony Python proof assistant backed by Z3/SMT.
+  - [`argumentcomputer/ix`](https://github.com/argumentcomputer/ix) (`Apache-2.0`): Certified Lean 4 compiler, kernel, and zkSTARK VM for succinct proof attestation.
+  - [`vihdzp/combinatorial-games`](https://github.com/vihdzp/combinatorial-games) (`Apache-2.0`): Machine-checked Lean 4 library for combinatorial game theory and extremal structures.
+  - [`fatihuzuntas/rattle-anything`](https://github.com/fatihuzuntas/rattle-anything) (`MIT`): Ports existing code to Anthropic Rattle, differential-tests equivalence, and proves contracts.
+  - [`NousResearch/proof-finder`](https://github.com/NousResearch/proof-finder) (`MIT`): Autonomous Lean 4 theorem proving, counterexample disproof, and multi-kernel verification.
+  - [`cool-japan/oxilean`](https://github.com/cool-japan/oxilean) (`Apache-2.0`): High-performance Interactive Theorem Prover natively integrated in Rust.
+  - [`paiml/aprender-lean`](https://github.com/paiml/aprender-lean) (`MIT`): Reusable kernel-checked Lean 4 proof library for ML, numerical kernels, and systems verification.
 - **Companion Frontiers & Scientific Discovery Benchmarks:**
   - [Left to Solve](https://lefttosolve.com) & [Left to Solve Physics Catalogue](https://lefttosolve.com/physics) (`lean` proof and `certified` computation verification contracts).
   - [Science's Last Exam](https://sciences-last-exam.org): End-to-end scientific discovery benchmark across six scientific capabilities and full-loop real-world research assessment.

@@ -2259,6 +2259,141 @@ export const FORMAL_PROOF_ACCELERATORS: readonly FormalProofAccelerator[] = [
     description:
       "Lean 4-verified bounds benchmark for extremal combinatorics (Apache-2.0) evaluating AI provers and formalization pipelines on tightening machine-checked combinatorial inequalities.",
   },
+  {
+    slug: "model-checking/kani",
+    url: "https://github.com/model-checking/kani",
+    license: "Apache-2.0",
+    tag: "Rust Model Checker",
+    kicker: "Bit-Precise Bounded Model Checker for Rust Programs",
+    description:
+      "Bit-precise bounded model checker for Rust programs (Apache-2.0) verifying memory safety, assertion contracts, and arithmetic invariants over real-world Rust crates.",
+  },
+  {
+    slug: "FStarLang/FStar",
+    url: "https://github.com/FStarLang/FStar",
+    license: "Apache-2.0",
+    tag: "Dependent Types + SMT",
+    kicker: "Proof-Oriented Language Combining Dependent Types & SMT Verification",
+    description:
+      "Proof-oriented programming language (Apache-2.0) combining dependent types, monadic effects, and SMT-backed verification for building machine-checked cryptographic and systems code.",
+  },
+  {
+    slug: "ImperialCollegeLondon/FLT",
+    url: "https://github.com/ImperialCollegeLondon/FLT",
+    license: "Apache-2.0",
+    tag: "Lean 4 Blueprint",
+    kicker: "Collaborative Lean 4 Formalization of Fermat's Last Theorem",
+    description:
+      "Collaborative Lean 4 formalization of Fermat's Last Theorem (Apache-2.0) led by Imperial College London, driving large-scale blueprint-coordinated formalization workflows over Mathlib.",
+  },
+  {
+    slug: "egraphs-good/egglog",
+    url: "https://github.com/egraphs-good/egglog",
+    license: "MIT",
+    tag: "E-Graphs + Datalog",
+    kicker: "Unifies E-Graphs & Datalog for Equality Saturation & Proof-Producing Optimization",
+    description:
+      "Equality saturation and Datalog engine (MIT) unifying e-graphs with relational fixed-point reasoning for program optimization, term rewriting, and proof-producing algebraic simplification.",
+  },
+  {
+    slug: "leanprover-community/aesop",
+    url: "https://github.com/leanprover-community/aesop",
+    license: "Apache-2.0",
+    tag: "Lean 4 Proof Search",
+    kicker: "Extensible White-Box Best-First Proof Search Tactic for Lean 4",
+    description:
+      "Extensible white-box best-first proof search tactic for Lean 4 (Apache-2.0) supporting rule sets, safe/unsafe priorities, and automated proof-script generation across Mathlib.",
+  },
+  {
+    slug: "FormalizedFormalLogic/Foundation",
+    url: "https://github.com/FormalizedFormalLogic/Foundation",
+    license: "Apache-2.0",
+    tag: "Logic (Lean 4)",
+    kicker: "Lean 4 Formalization of Mathematical Logic & Provability Logic",
+    description:
+      "Lean 4 formalization of mathematical logic, first-order arithmetic, and modal/provability logic (Apache-2.0), providing machine-checked foundations for metamathematics.",
+  },
+  {
+    slug: "dwrensha/compfiles",
+    url: "https://github.com/dwrensha/compfiles",
+    license: "Apache-2.0",
+    tag: "Olympiad Lean 4",
+    kicker: "Curated Lean 4 Catalog of Competition & Olympiad Math Problems",
+    description:
+      "Curated Lean 4 catalog of competition and Olympiad mathematics problems with kernel-verified solutions (Apache-2.0), serving as a clean benchmark for automated theorem provers.",
+  },
+  {
+    slug: "Verilean/sparkle",
+    url: "https://github.com/Verilean/sparkle",
+    license: "Apache-2.0",
+    tag: "HDL + Lean 4",
+    kicker: "Type-Safe Formally Verifiable HDL Compiler Written in Lean 4",
+    description:
+      "Type-safe, formally verifiable hardware description language compiler written in Lean 4 (Apache-2.0) for designing and proving correctness of digital hardware circuits.",
+  },
+  {
+    slug: "philzook58/knuckledragger",
+    url: "https://github.com/philzook58/knuckledragger",
+    license: "MIT",
+    tag: "Python + Z3/SMT",
+    kicker: "Low-Ceremony Python Proof Assistant Backed by Z3/SMT",
+    description:
+      "Low-ceremony Python proof assistant backed by Z3 and SMT solvers (MIT), enabling rapid semi-automated mathematical proofs and verification workflows directly inside Python.",
+  },
+  {
+    slug: "argumentcomputer/ix",
+    url: "https://github.com/argumentcomputer/ix",
+    license: "Apache-2.0",
+    tag: "Lean 4 + zkSTARK",
+    kicker: "Certified Lean 4 Compiler, Kernel & zkSTARK VM for Proof Attestation",
+    description:
+      "Certified Lean 4 compiler, kernel, and zkSTARK virtual machine (Apache-2.0) enabling succinct cryptographic attestation of Lean 4 proof-checking runs.",
+  },
+  {
+    slug: "vihdzp/combinatorial-games",
+    url: "https://github.com/vihdzp/combinatorial-games",
+    license: "Apache-2.0",
+    tag: "CGT (Lean 4)",
+    kicker: "Machine-Checked Lean 4 Library for Combinatorial Game Theory",
+    description:
+      "Machine-checked Lean 4 library for combinatorial game theory and extremal structures (Apache-2.0), formalizing Conway games, surreal constructions, and game-value algebra.",
+  },
+  {
+    slug: "fatihuzuntas/rattle-anything",
+    url: "https://github.com/fatihuzuntas/rattle-anything",
+    license: "MIT",
+    tag: "Rattle Porting",
+    kicker: "Ports Existing Code to Rattle, Differential-Tests Equivalence & Proves Contracts",
+    description:
+      "Automated porting workflow (MIT) that translates existing code into Anthropic's Rattle language, differential-tests behavioral equivalence, and proves formal contracts.",
+  },
+  {
+    slug: "NousResearch/proof-finder",
+    url: "https://github.com/NousResearch/proof-finder",
+    license: "MIT",
+    tag: "Autonomous Prover",
+    kicker: "Autonomous Lean 4 Theorem Proving, Counterexample Disproof & Multi-Kernel Verification",
+    description:
+      "Autonomous Lean 4 theorem-proving and counterexample-disproof framework from Nous Research (MIT) combining proof search with multi-kernel verification checks.",
+  },
+  {
+    slug: "cool-japan/oxilean",
+    url: "https://github.com/cool-japan/oxilean",
+    license: "Apache-2.0",
+    tag: "Rust ITP",
+    kicker: "High-Performance Interactive Theorem Prover Natively Integrated in Rust",
+    description:
+      "High-performance interactive theorem prover natively integrated in Rust (Apache-2.0) for fast proof checking and tight verification ergonomics in Rust ecosystems.",
+  },
+  {
+    slug: "paiml/aprender-lean",
+    url: "https://github.com/paiml/aprender-lean",
+    license: "MIT",
+    tag: "ML Proofs (Lean 4)",
+    kicker: "Reusable Kernel-Checked Lean 4 Proof Library for ML & Numerical Kernels",
+    description:
+      "Reusable kernel-checked Lean 4 proof library (MIT) targeting machine learning algorithms, numerical kernels, and systems verification invariants.",
+  },
 ];
 
 /**

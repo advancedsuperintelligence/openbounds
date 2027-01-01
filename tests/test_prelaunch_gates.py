@@ -450,9 +450,24 @@ class PrelaunchGatesTests(unittest.TestCase):
             "Robby955/FormalSLT": "MIT",
             "facebookresearch/lean_kernel_verify": "MIT",
             "leansolving/SqueezeBench": "Apache-2.0",
+            "model-checking/kani": "Apache-2.0",
+            "FStarLang/FStar": "Apache-2.0",
+            "ImperialCollegeLondon/FLT": "Apache-2.0",
+            "egraphs-good/egglog": "MIT",
+            "leanprover-community/aesop": "Apache-2.0",
+            "FormalizedFormalLogic/Foundation": "Apache-2.0",
+            "dwrensha/compfiles": "Apache-2.0",
+            "Verilean/sparkle": "Apache-2.0",
+            "philzook58/knuckledragger": "MIT",
+            "argumentcomputer/ix": "Apache-2.0",
+            "vihdzp/combinatorial-games": "Apache-2.0",
+            "fatihuzuntas/rattle-anything": "MIT",
+            "NousResearch/proof-finder": "MIT",
+            "cool-japan/oxilean": "Apache-2.0",
+            "paiml/aprender-lean": "MIT",
         }
         acc_by_slug = {a["slug"]: a for a in res["accelerators"]}
-        self.assertEqual(len(res["accelerators"]), 103)
+        self.assertEqual(len(res["accelerators"]), 118)
         for slug, lic in expected_repos.items():
             self.assertIn(slug, acc_by_slug)
             self.assertEqual(acc_by_slug[slug]["license"], lic, slug)
@@ -703,6 +718,21 @@ class PrelaunchGatesTests(unittest.TestCase):
             "https://robby955.github.io/FormalSLT/",
             "https://github.com/facebookresearch/lean_kernel_verify",
             "https://github.com/leansolving/SqueezeBench",
+            "https://github.com/model-checking/kani",
+            "https://github.com/FStarLang/FStar",
+            "https://github.com/ImperialCollegeLondon/FLT",
+            "https://github.com/egraphs-good/egglog",
+            "https://github.com/leanprover-community/aesop",
+            "https://github.com/FormalizedFormalLogic/Foundation",
+            "https://github.com/dwrensha/compfiles",
+            "https://github.com/Verilean/sparkle",
+            "https://github.com/philzook58/knuckledragger",
+            "https://github.com/argumentcomputer/ix",
+            "https://github.com/vihdzp/combinatorial-games",
+            "https://github.com/fatihuzuntas/rattle-anything",
+            "https://github.com/NousResearch/proof-finder",
+            "https://github.com/cool-japan/oxilean",
+            "https://github.com/paiml/aprender-lean",
             "https://openbind.uk/",
             "https://huggingface.co/spaces/openadmet/openbind-blind-challenge-1",
             "Common Verifier Traps -> Exact Fix",
